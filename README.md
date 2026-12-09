@@ -101,6 +101,8 @@ Alerts specific to Red Sea hardware — abnormal modes, calibrations, ReefDose h
 
 ## Installation
 
+Nothing to import any more: each integration installs its own blueprints when Home Assistant starts, in the language of Home Assistant, in `blueprints/automation/<integration>/` — the heater test and the relay watch with **redsea**, the maintenance notification with **reef_maintenance**. An integration update updates them; a blueprint you edit or delete is left as you made it. A copy imported from here before is kept up to date as well. The buttons below remain for an installation without these integrations.
+
 Pick your language and press the button. Home Assistant opens the import dialog; the blueprint then appears under **Settings → Automations & scenes → Blueprints**.
 
 | | |

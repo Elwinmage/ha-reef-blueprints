@@ -101,6 +101,8 @@ Les alertes propres au matériel Red Sea — modes anormaux, calibrations, tête
 
 ## Installation
 
+Plus rien à importer : chaque intégration installe ses blueprints au démarrage de Home Assistant, dans la langue de Home Assistant, dans `blueprints/automation/<intégration>/` — le test des chauffages et la surveillance des relais avec **redsea**, la notification de maintenance avec **reef_maintenance**. Une mise à jour de l'intégration les met à jour ; un blueprint que vous modifiez ou supprimez reste tel que vous l'avez laissé. Une copie importée d'ici auparavant est tenue à jour elle aussi. Les boutons ci-dessous restent pour une installation sans ces intégrations.
+
 Choisissez votre langue et pressez le bouton. Home Assistant ouvre la boîte d'import ; le blueprint apparaît ensuite dans **Paramètres → Automatisations et scènes → Blueprints**.
 
 | | |

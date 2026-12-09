@@ -76,6 +76,7 @@ T: dict[str, dict[str, str]] = {
             "versioned with it."
         ),
         "install_title": "Installation",
+        "install_auto": "Nothing to import any more: each integration installs its own blueprints when Home Assistant starts, in the language of Home Assistant, in `blueprints/automation/<integration>/` — the heater test and the relay watch with **redsea**, the maintenance notification with **reef_maintenance**. An integration update updates them; a blueprint you edit or delete is left as you made it. A copy imported from here before is kept up to date as well. The buttons below remain for an installation without these integrations.",
         "install": (
             "Pick your language and press the button. Home Assistant opens "
             "the import dialog; the blueprint then appears under "
@@ -168,6 +169,7 @@ T: dict[str, dict[str, str]] = {
             "avec elle."
         ),
         "install_title": "Installation",
+        "install_auto": "Plus rien à importer : chaque intégration installe ses blueprints au démarrage de Home Assistant, dans la langue de Home Assistant, dans `blueprints/automation/<intégration>/` — le test des chauffages et la surveillance des relais avec **redsea**, la notification de maintenance avec **reef_maintenance**. Une mise à jour de l'intégration les met à jour ; un blueprint que vous modifiez ou supprimez reste tel que vous l'avez laissé. Une copie importée d'ici auparavant est tenue à jour elle aussi. Les boutons ci-dessous restent pour une installation sans ces intégrations.",
         "install": (
             "Choisissez votre langue et pressez le bouton. Home Assistant "
             "ouvre la boîte d'import ; le blueprint apparaît ensuite dans "
@@ -266,6 +268,7 @@ T: dict[str, dict[str, str]] = {
             "und mit ihr versioniert."
         ),
         "install_title": "Installation",
+        "install_auto": "Nichts mehr zu importieren: Jede Integration installiert ihre Blueprints beim Start von Home Assistant, in der Sprache von Home Assistant, unter `blueprints/automation/<Integration>/` — Heizungstest und Relaisüberwachung mit **redsea**, die Wartungsbenachrichtigung mit **reef_maintenance**. Ein Update der Integration aktualisiert sie; ein Blueprint, den Sie ändern oder löschen, bleibt so, wie Sie ihn gelassen haben. Eine früher von hier importierte Kopie wird ebenfalls aktuell gehalten. Die Schaltflächen unten bleiben für eine Installation ohne diese Integrationen.",
         "install": (
             "Sprache wählen und auf die Schaltfläche drücken. Home Assistant "
             "öffnet den Importdialog; der Blueprint erscheint danach unter "
@@ -364,6 +367,7 @@ T: dict[str, dict[str, str]] = {
             "versionado con ella."
         ),
         "install_title": "Instalación",
+        "install_auto": "Ya no hay nada que importar: cada integración instala sus blueprints al arrancar Home Assistant, en el idioma de Home Assistant, en `blueprints/automation/<integración>/` — la prueba de calentadores y la vigilancia de relés con **redsea**, la notificación de mantenimiento con **reef_maintenance**. Una actualización de la integración los actualiza; un blueprint que usted modifique o borre se queda como lo dejó. Una copia importada antes desde aquí también se mantiene al día. Los botones de abajo siguen para una instalación sin estas integraciones.",
         "install": (
             "Elija su idioma y pulse el botón. Home Assistant abre el diálogo "
             "de importación; el blueprint aparece luego en **Ajustes → "
@@ -459,6 +463,7 @@ T: dict[str, dict[str, str]] = {
             "versionato con essa."
         ),
         "install_title": "Installazione",
+        "install_auto": "Niente più da importare: ogni integrazione installa i propri blueprint all'avvio di Home Assistant, nella lingua di Home Assistant, in `blueprints/automation/<integrazione>/` — il test dei riscaldatori e la sorveglianza dei relè con **redsea**, la notifica di manutenzione con **reef_maintenance**. Un aggiornamento dell'integrazione li aggiorna; un blueprint che modificate o eliminate resta come l'avete lasciato. Anche una copia importata prima da qui viene tenuta aggiornata. I pulsanti qui sotto restano per un'installazione senza queste integrazioni.",
         "install": (
             "Scegliete la lingua e premete il pulsante. Home Assistant apre la "
             "finestra di importazione; il blueprint compare poi in "
@@ -556,6 +561,7 @@ T: dict[str, dict[str, str]] = {
             "daarmee mee versioneerd."
         ),
         "install_title": "Installatie",
+        "install_auto": "Niets meer te importeren: elke integratie installeert haar blueprints bij het starten van Home Assistant, in de taal van Home Assistant, in `blueprints/automation/<integratie>/` — de verwarmingstest en de relaisbewaking met **redsea**, de onderhoudsmelding met **reef_maintenance**. Een update van de integratie werkt ze bij; een blueprint die u wijzigt of verwijdert, blijft zoals u hem liet. Een eerder van hier geïmporteerde kopie wordt ook bijgewerkt. De knoppen hieronder blijven voor een installatie zonder deze integraties.",
         "install": (
             "Kies uw taal en druk op de knop. Home Assistant opent het "
             "importvenster; de blueprint verschijnt daarna onder "
@@ -652,6 +658,7 @@ T: dict[str, dict[str, str]] = {
             "z nią."
         ),
         "install_title": "Instalacja",
+        "install_auto": "Nie trzeba już niczego importować: każda integracja instaluje swoje blueprinty przy starcie Home Assistant, w języku Home Assistant, w `blueprints/automation/<integracja>/` — test grzałek i nadzór przekaźników z **redsea**, powiadomienie o konserwacji z **reef_maintenance**. Aktualizacja integracji je aktualizuje; blueprint, który zmienisz lub usuniesz, zostaje taki, jak go zostawiłeś. Kopia zaimportowana stąd wcześniej też jest aktualizowana. Przyciski poniżej zostają dla instalacji bez tych integracji.",
         "install": (
             "Wybierz język i naciśnij przycisk. Home Assistant otworzy okno "
             "importu; blueprint pojawi się następnie w **Ustawienia → "
@@ -746,6 +753,7 @@ T: dict[str, dict[str, str]] = {
             "versionado com ela."
         ),
         "install_title": "Instalação",
+        "install_auto": "Nada mais a importar: cada integração instala os seus blueprints no arranque do Home Assistant, no idioma do Home Assistant, em `blueprints/automation/<integração>/` — o teste dos aquecedores e a vigilância dos relés com **redsea**, a notificação de manutenção com **reef_maintenance**. Uma atualização da integração atualiza-os; um blueprint que modifique ou apague fica como o deixou. Uma cópia importada daqui antes também é mantida atualizada. Os botões abaixo ficam para uma instalação sem estas integrações.",
         "install": (
             "Escolha o seu idioma e prima o botão. O Home Assistant abre a "
             "caixa de importação; o blueprint aparece depois em "
@@ -934,6 +942,8 @@ def render(code: str) -> str:
 {t["why"]}
 
 ## {t["install_title"]}
+
+{t["install_auto"]}
 
 {t["install"]}
 

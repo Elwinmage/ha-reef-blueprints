@@ -101,6 +101,8 @@ Meldingen die specifiek zijn voor Red Sea-apparatuur — afwijkende modi, kalibr
 
 ## Installatie
 
+Niets meer te importeren: elke integratie installeert haar blueprints bij het starten van Home Assistant, in de taal van Home Assistant, in `blueprints/automation/<integratie>/` — de verwarmingstest en de relaisbewaking met **redsea**, de onderhoudsmelding met **reef_maintenance**. Een update van de integratie werkt ze bij; een blueprint die u wijzigt of verwijdert, blijft zoals u hem liet. Een eerder van hier geïmporteerde kopie wordt ook bijgewerkt. De knoppen hieronder blijven voor een installatie zonder deze integraties.
+
 Kies uw taal en druk op de knop. Home Assistant opent het importvenster; de blueprint verschijnt daarna onder **Instellingen → Automatiseringen en scènes → Blueprints**.
 
 | | |

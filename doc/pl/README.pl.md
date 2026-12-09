@@ -101,6 +101,8 @@ Alerty właściwe sprzętowi Red Sea — nietypowe tryby, kalibracje, głowice R
 
 ## Instalacja
 
+Nie trzeba już niczego importować: każda integracja instaluje swoje blueprinty przy starcie Home Assistant, w języku Home Assistant, w `blueprints/automation/<integracja>/` — test grzałek i nadzór przekaźników z **redsea**, powiadomienie o konserwacji z **reef_maintenance**. Aktualizacja integracji je aktualizuje; blueprint, który zmienisz lub usuniesz, zostaje taki, jak go zostawiłeś. Kopia zaimportowana stąd wcześniej też jest aktualizowana. Przyciski poniżej zostają dla instalacji bez tych integracji.
+
 Wybierz język i naciśnij przycisk. Home Assistant otworzy okno importu; blueprint pojawi się następnie w **Ustawienia → Automatyzacje i sceny → Blueprinty**.
 
 | | |

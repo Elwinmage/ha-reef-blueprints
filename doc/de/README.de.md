@@ -101,6 +101,8 @@ Meldungen speziell zu Red-Sea-Technik — abweichende Modi, Kalibrierungen, Reef
 
 ## Installation
 
+Nichts mehr zu importieren: Jede Integration installiert ihre Blueprints beim Start von Home Assistant, in der Sprache von Home Assistant, unter `blueprints/automation/<Integration>/` — Heizungstest und Relaisüberwachung mit **redsea**, die Wartungsbenachrichtigung mit **reef_maintenance**. Ein Update der Integration aktualisiert sie; ein Blueprint, den Sie ändern oder löschen, bleibt so, wie Sie ihn gelassen haben. Eine früher von hier importierte Kopie wird ebenfalls aktuell gehalten. Die Schaltflächen unten bleiben für eine Installation ohne diese Integrationen.
+
 Sprache wählen und auf die Schaltfläche drücken. Home Assistant öffnet den Importdialog; der Blueprint erscheint danach unter **Einstellungen → Automatisierungen & Szenen → Blueprints**.
 
 | | |
