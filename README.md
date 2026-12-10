@@ -127,7 +127,7 @@ The languages are separate blueprints: importing two of them gives you two entri
 
 `reef_heater_test` proves that each heater can hold the tank on its own. One heater stays powered, the others are cut for the duration of the test, one heater per run in rotation. The result reaches your phone. The test stops early and restores the heaters on an excessive drop or below the abort temperature, and leaves the decision to anything else that touches the heaters in the meantime.
 
-A meter makes the verdict a proof, since a warm room can hide a dead heater. It is found automatically for a Red Sea socket or a smart plug: the test then tells a dead heater from an undersized one, gives no verdict when the heater never drew power, and checks that the cut heaters really stopped drawing. A heater on a socket that follows a probe or a schedule is refused: set the socket to manual first. An optional text helper keeps the last result, and its history the earlier ones.
+A meter makes the verdict a proof, since a warm room can hide a dead heater. Each heater has its own section, with its switch and, if the meter sits on another device, its own power sensor. It is found automatically for a Red Sea socket or a smart plug: the test then tells a dead heater from an undersized one, gives no verdict when the heater never drew power, and checks that the cut heaters really stopped drawing. A heater on a socket that follows a probe or a schedule is refused: set the socket to manual first. An optional text helper keeps the last result, and its history the earlier ones.
 
 In summer a heater has nothing to do once the room reaches the tank or the setpoint, and a test would prove nothing, so give the room temperature and the setpoint: the test is then skipped and says why.
 

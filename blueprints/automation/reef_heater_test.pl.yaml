@@ -11,16 +11,8 @@ blueprint:
   input:
     equipment_section:
       name: Sprzęt
-      icon: mdi:heating-coil
+      icon: mdi:thermometer-water
       input:
-        heaters:
-          name: Grzałki
-          description: >
-            Przełączniki zasilające grzałki. Poza testem wszystkie powinny być włączone, a każda grzałka wyłączona po restarcie jest włączana ponownie: aby wycofać jedną z użytku, usuń ją z tej listy.
-          selector:
-            entity:
-              domain: switch
-              multiple: true
         temperature_sensors:
           name: Czujniki temperatury
           description: >
@@ -29,6 +21,94 @@ blueprint:
             entity:
               domain: sensor
               multiple: true
+
+    heater_1_section:
+      name: Grzałka 1
+      icon: mdi:heating-coil
+      input:
+        heater_1:
+          name: Grzałka 1
+          description: >
+            Przełącznik zasilający tę grzałkę. Poza testem wszystkie grzałki powinny być włączone, a grzałka wyłączona po restarcie jest włączana ponownie: aby wycofać jedną z użytku, opróżnij jej miejsce.
+          selector:
+            entity:
+              domain: switch
+        power_sensor_1:
+          name: Moc grzałki 1 (opcjonalnie)
+          description: >
+            Wykrywana automatycznie dla gniazda Red Sea lub inteligentnej wtyczki: pozostaw puste. Potrzebna tylko, gdy licznik tej grzałki jest na innym urządzeniu.
+          default: ""
+          selector:
+            entity:
+              domain: sensor
+              device_class: power
+
+    heater_2_section:
+      name: Grzałka 2
+      icon: mdi:heating-coil
+      input:
+        heater_2:
+          name: Grzałka 2
+          description: >
+            Przełącznik zasilający tę grzałkę. Poza testem wszystkie grzałki powinny być włączone, a grzałka wyłączona po restarcie jest włączana ponownie: aby wycofać jedną z użytku, opróżnij jej miejsce.
+          selector:
+            entity:
+              domain: switch
+        power_sensor_2:
+          name: Moc grzałki 2 (opcjonalnie)
+          description: >
+            Wykrywana automatycznie dla gniazda Red Sea lub inteligentnej wtyczki: pozostaw puste. Potrzebna tylko, gdy licznik tej grzałki jest na innym urządzeniu.
+          default: ""
+          selector:
+            entity:
+              domain: sensor
+              device_class: power
+
+    heater_3_section:
+      name: Grzałka 3
+      icon: mdi:heating-coil
+      collapsed: true
+      input:
+        heater_3:
+          name: Grzałka 3
+          description: >
+            Przełącznik zasilający tę grzałkę. Poza testem wszystkie grzałki powinny być włączone, a grzałka wyłączona po restarcie jest włączana ponownie: aby wycofać jedną z użytku, opróżnij jej miejsce. Pozostaw puste, jeśli masz mniej grzałek.
+          default: ""
+          selector:
+            entity:
+              domain: switch
+        power_sensor_3:
+          name: Moc grzałki 3 (opcjonalnie)
+          description: >
+            Wykrywana automatycznie dla gniazda Red Sea lub inteligentnej wtyczki: pozostaw puste. Potrzebna tylko, gdy licznik tej grzałki jest na innym urządzeniu.
+          default: ""
+          selector:
+            entity:
+              domain: sensor
+              device_class: power
+
+    heater_4_section:
+      name: Grzałka 4
+      icon: mdi:heating-coil
+      collapsed: true
+      input:
+        heater_4:
+          name: Grzałka 4
+          description: >
+            Przełącznik zasilający tę grzałkę. Poza testem wszystkie grzałki powinny być włączone, a grzałka wyłączona po restarcie jest włączana ponownie: aby wycofać jedną z użytku, opróżnij jej miejsce. Pozostaw puste, jeśli masz mniej grzałek.
+          default: ""
+          selector:
+            entity:
+              domain: switch
+        power_sensor_4:
+          name: Moc grzałki 4 (opcjonalnie)
+          description: >
+            Wykrywana automatycznie dla gniazda Red Sea lub inteligentnej wtyczki: pozostaw puste. Potrzebna tylko, gdy licznik tej grzałki jest na innym urządzeniu.
+          default: ""
+          selector:
+            entity:
+              domain: sensor
+              device_class: power
 
     schedule_section:
       name: Harmonogram
@@ -126,16 +206,6 @@ blueprint:
               step: 0.1
               unit_of_measurement: "°"
               mode: box
-        power_sensors:
-          name: Czujniki mocy (opcjonalnie)
-          description: >
-            Wykrywane automatycznie dla gniazda Red Sea lub inteligentnej wtyczki: pozostaw puste. Potrzebne tylko, gdy licznik jest na innym urządzeniu, wtedy po jednym czujniku na grzałkę, w tej samej kolejności co lista grzałek.
-          default: []
-          selector:
-            entity:
-              domain: sensor
-              device_class: power
-              multiple: true
         power_threshold:
           name: Próg poboru
           description: >
@@ -198,7 +268,23 @@ trigger:
     id: pause_end
 
 variables:
-  heaters: !input heaters
+  heater_1: !input heater_1
+  heater_2: !input heater_2
+  heater_3: !input heater_3
+  heater_4: !input heater_4
+  power_sensor_1: !input power_sensor_1
+  power_sensor_2: !input power_sensor_2
+  power_sensor_3: !input power_sensor_3
+  power_sensor_4: !input power_sensor_4
+  # Each slot pairs a heater with its own meter; an empty slot is skipped.
+  slots: >-
+    {{ [
+      {'heater': heater_1, 'power': power_sensor_1},
+      {'heater': heater_2, 'power': power_sensor_2},
+      {'heater': heater_3, 'power': power_sensor_3},
+      {'heater': heater_4, 'power': power_sensor_4},
+    ] | selectattr('heater') | list }}
+  heaters: "{{ slots | map(attribute='heater') | unique | list }}"
   temperature_sensors: !input temperature_sensors
   test_time: !input test_time
   cycle_days: !input cycle_days
@@ -208,7 +294,6 @@ variables:
   pause_entities: !input pause_entities
   room_sensor: !input room_sensor
   heater_setpoint: !input heater_setpoint
-  power_sensors: !input power_sensors
   power_threshold: !input power_threshold
   result_entity: !input result_entity
   notify_devices: !input notify_devices
@@ -243,13 +328,14 @@ action:
 
   - alias: "Find the meter and the mode of each heater"
     variables:
-      # The list given by hand wins, for a relay in series with a meter that
-      # sits on another device. A socket's mode comes with its role.
+      # A meter given in the heater's slot wins, for a relay in series with a
+      # meter that sits on another device; an empty one falls back to the
+      # lookup, heater by heater. A socket's mode comes with its role.
       links: >-
-        {%- set ns = namespace(items=[]) -%}
-        {%- set manual = power_sensors
-              if power_sensors | count == heaters | count else [] -%}
-        {%- for h in heaters -%}
+        {%- set ns = namespace(items=[], seen=[]) -%}
+        {%- for slot in slots if slot.heater not in ns.seen -%}
+          {%- set h = slot.heater -%}
+          {%- set ns.seen = ns.seen + [h] -%}
           {%- set role = state_attr(h, 'reef_role') or '' -%}
           {%- set prefix = role[:-7] if role.endswith('_on_off') else '' -%}
           {%- set d = device_id(h) -%}
@@ -265,7 +351,7 @@ action:
                 prefix ~ '_mode') | list) if prefix else [] -%}
           {%- set ns.items = ns.items + [{
             'heater': h,
-            'power': manual[loop.index0] if manual else meter,
+            'power': slot.power or meter,
             'mode': modes[0] if modes else '',
           }] -%}
         {%- endfor -%}
@@ -308,7 +394,6 @@ action:
       skip_reason: >-
         {%- if not is_test -%}
         {%- elif heaters | count < 2 -%} too_few
-        {%- elif power_sensors | count not in [0, heaters | count] -%} power_list
         {%- elif paused_at_start -%} paused
         {%- elif start_temp is not number -%} no_temperature
         {%- elif start_temp < abort_temperature -%} too_cold
@@ -519,7 +604,6 @@ action:
         {%- if not is_test -%}
           {%- if to_restore | count > 0 -%}Restart przerwał test: grzałki włączone ponownie.{%- endif -%}
         {%- elif skip_reason == 'too_few' -%}Test nieuruchomiony: potrzebne są co najmniej dwie grzałki.
-        {%- elif skip_reason == 'power_list' -%}Test nieuruchomiony: podaj tyle czujników mocy, ile grzałek.
         {%- elif skip_reason == 'paused' -%}Test nieuruchomiony: trwa konserwacja.
         {%- elif skip_reason == 'no_temperature' -%}Test nieuruchomiony: brak temperatury.
         {%- elif skip_reason == 'too_cold' -%}Test nieuruchomiony: {{ start_text }}° to mniej niż {{ abort_temperature }}°.

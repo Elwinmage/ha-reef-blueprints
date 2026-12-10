@@ -74,7 +74,23 @@ trigger:
     id: pause_end
 
 variables:
-  heaters: !input heaters
+  heater_1: !input heater_1
+  heater_2: !input heater_2
+  heater_3: !input heater_3
+  heater_4: !input heater_4
+  power_sensor_1: !input power_sensor_1
+  power_sensor_2: !input power_sensor_2
+  power_sensor_3: !input power_sensor_3
+  power_sensor_4: !input power_sensor_4
+  # Each slot pairs a heater with its own meter; an empty slot is skipped.
+  slots: >-
+    {{ [
+      {'heater': heater_1, 'power': power_sensor_1},
+      {'heater': heater_2, 'power': power_sensor_2},
+      {'heater': heater_3, 'power': power_sensor_3},
+      {'heater': heater_4, 'power': power_sensor_4},
+    ] | selectattr('heater') | list }}
+  heaters: "{{ slots | map(attribute='heater') | unique | list }}"
   temperature_sensors: !input temperature_sensors
   test_time: !input test_time
   cycle_days: !input cycle_days
@@ -84,7 +100,6 @@ variables:
   pause_entities: !input pause_entities
   room_sensor: !input room_sensor
   heater_setpoint: !input heater_setpoint
-  power_sensors: !input power_sensors
   power_threshold: !input power_threshold
   result_entity: !input result_entity
   notify_devices: !input notify_devices
@@ -119,19 +134,20 @@ action:
 
   - alias: "Find the meter and the mode of each heater"
     variables:
-      # The list given by hand wins, for a relay in series with a meter that
-      # sits on another device. A socket's mode comes with its role.
+      # A meter given in the heater's slot wins, for a relay in series with a
+      # meter that sits on another device; an empty one falls back to the
+      # lookup, heater by heater. A socket's mode comes with its role.
       links: >-
-        {%- set ns = namespace(items=[]) -%}
-        {%- set manual = power_sensors
-              if power_sensors | count == heaters | count else [] -%}
-        {%- for h in heaters -%}
+        {%- set ns = namespace(items=[], seen=[]) -%}
+        {%- for slot in slots if slot.heater not in ns.seen -%}
+          {%- set h = slot.heater -%}
+          {%- set ns.seen = ns.seen + [h] -%}
 METER_LOOKUP
           {%- set modes = (ents | select('is_state_attr', 'reef_role',
                 prefix ~ '_mode') | list) if prefix else [] -%}
           {%- set ns.items = ns.items + [{
             'heater': h,
-            'power': manual[loop.index0] if manual else meter,
+            'power': slot.power or meter,
             'mode': modes[0] if modes else '',
           }] -%}
         {%- endfor -%}
@@ -174,7 +190,6 @@ METER_LOOKUP
       skip_reason: >-
         {%- if not is_test -%}
         {%- elif heaters | count < 2 -%} too_few
-        {%- elif power_sensors | count not in [0, heaters | count] -%} power_list
         {%- elif paused_at_start -%} paused
         {%- elif start_temp is not number -%} no_temperature
         {%- elif start_temp < abort_temperature -%} too_cold
@@ -323,7 +338,6 @@ WAIT_TRIGGERS
         {%- if not is_test -%}
           {%- if to_restore | count > 0 -%}MSG_RECOVERED{%- endif -%}
         {%- elif skip_reason == 'too_few' -%}MSG_SKIP_TOO_FEW
-        {%- elif skip_reason == 'power_list' -%}MSG_SKIP_POWER_LIST
         {%- elif skip_reason == 'paused' -%}MSG_SKIP_PAUSED
         {%- elif skip_reason == 'no_temperature' -%}MSG_SKIP_NO_TEMPERATURE
         {%- elif skip_reason == 'too_cold' -%}MSG_SKIP_TOO_COLD
@@ -444,7 +458,6 @@ MESSAGES = {
     "MSG_SKIP_TOO_FEW": "msg_skip_too_few",
     "MSG_SKIP_PAUSED": "msg_skip_paused",
     "MSG_SKIP_NO_TEMPERATURE": "msg_skip_no_temperature",
-    "MSG_SKIP_POWER_LIST": "msg_skip_power_list",
     "MSG_SKIP_DRIVEN": "msg_skip_driven",
     "MSG_SKIP_NO_DEMAND": "msg_skip_no_demand",
     "MSG_STUCK": "msg_stuck",
@@ -473,14 +486,17 @@ MARKERS = [*sorted(MESSAGES, key=len, reverse=True), "TITLE_TEXT"]
 
 STRINGS: dict[str, dict[str, str]] = {
     "en": {
+        "sec_heater": "Heater {n}",
+        "heater": "Heater {n}",
+        "heater_desc": "The switch powering this heater. Every heater is expected to be on outside a test, and one found off after a restart is turned back on: to take one out of service, empty its slot.",
+        "heater_optional": "Leave empty if you have fewer heaters.",
+        "power_sensor": "Power of heater {n} (optional)",
+        "power_sensor_desc": "Found automatically for a Red Sea socket or a smart plug: leave empty. Only needed when this heater's meter is on another device.",
         "sec_measure": "Measurement and history",
-        "power_sensors": "Power sensors (optional)",
-        "power_sensors_desc": "Filled in automatically for a Red Sea socket or a smart plug: leave empty. Only needed when the meter is on another device, and then give one sensor per heater, in the same order as the list of heaters.",
         "power_threshold": "Consumption threshold",
         "power_threshold_desc": "Above this value a heater counts as drawing power, at or below it as not drawing. Keep it above the standby reading of the meter.",
         "result_entity": "Last result (optional)",
         "result_entity_desc": "A text helper that receives the date and the result of each run. Its history keeps the earlier ones. Give it a maximum length of 255.",
-        "msg_skip_power_list": "Test not run: give as many power sensors as heaters.",
         "msg_skip_driven": "Test not run: a socket follows a probe or a schedule, set it to manual.",
         "msg_stuck": "{stuck} still draws power after the cut: stuck relay? Test stopped, check it now.",
         "msg_dead": "{heater} drew nothing while the tank cooled: {start}° → {end}° in {minutes} min. This heater looks dead.",
@@ -504,13 +520,6 @@ STRINGS: dict[str, dict[str, str]] = {
             "Needs at least two heaters."
         ),
         "sec_equipment": "Equipment",
-        "heaters": "Heaters",
-        "heaters_desc": (
-            "The switches powering the heaters. They are all expected to be "
-            "on outside a test, and any heater found off after a restart is "
-            "turned back on: to take one out of service, remove it from this "
-            "list."
-        ),
         "sensors": "Temperature sensors",
         "sensors_desc": (
             "Probes in the water. The median is used, so with three probes "
@@ -589,14 +598,17 @@ STRINGS: dict[str, dict[str, str]] = {
         "msg_still_off": "Warning, still off: {still_off}.",
     },
     "fr": {
+        "sec_heater": "Chauffage {n}",
+        "heater": "Chauffage {n}",
+        "heater_desc": "L'interrupteur qui alimente ce chauffage. Tous les chauffages sont censés être allumés hors test, et un chauffage trouvé coupé après un redémarrage est rallumé : pour en retirer un du service, videz son emplacement.",
+        "heater_optional": "Laissez vide si vous avez moins de chauffages.",
+        "power_sensor": "Puissance du chauffage {n} (optionnel)",
+        "power_sensor_desc": "Trouvée automatiquement pour une prise Red Sea ou une prise connectée : laissez vide. Utile seulement si le compteur de ce chauffage est sur un autre appareil.",
         "sec_measure": "Mesure et historique",
-        "power_sensors": "Capteurs de puissance (optionnel)",
-        "power_sensors_desc": "Trouvés automatiquement pour une prise Red Sea ou une prise connectée : laissez vide. Utile seulement si le compteur est sur un autre appareil, avec alors un capteur par chauffage, dans le même ordre que la liste des chauffages.",
         "power_threshold": "Seuil de consommation",
         "power_threshold_desc": "Au-dessus de cette valeur, un chauffage est considéré comme consommant ; en dessous ou à égalité, comme ne consommant pas. Gardez-la au-dessus de la veille du compteur.",
         "result_entity": "Dernier résultat (optionnel)",
         "result_entity_desc": "Un helper texte qui reçoit la date et le résultat de chaque exécution. Son historique garde les précédents. Donnez-lui une longueur maximale de 255.",
-        "msg_skip_power_list": "Test non lancé : donnez autant de capteurs de puissance que de chauffages.",
         "msg_skip_driven": "Test non lancé : une prise suit une sonde ou un programme, passez-la en manuel.",
         "msg_stuck": "{stuck} consomme encore après la coupure : relais collé ? Test arrêté, vérifiez tout de suite.",
         "msg_dead": "{heater} n'a rien consommé alors que le bac refroidissait : {start}° → {end}° en {minutes} min. Ce chauffage semble HS.",
@@ -620,13 +632,6 @@ STRINGS: dict[str, dict[str, str]] = {
             "redémarrage sont rallumés. Il faut au moins deux chauffages."
         ),
         "sec_equipment": "Équipement",
-        "heaters": "Chauffages",
-        "heaters_desc": (
-            "Les interrupteurs qui alimentent les chauffages. Ils sont censés "
-            "être tous allumés hors test, et tout chauffage trouvé coupé "
-            "après un redémarrage est rallumé : pour en retirer un du "
-            "service, enlevez-le de cette liste."
-        ),
         "sensors": "Capteurs de température",
         "sensors_desc": (
             "Les sondes dans l'eau. La médiane est utilisée : avec trois "
@@ -714,14 +719,17 @@ STRINGS: dict[str, dict[str, str]] = {
         "msg_still_off": "Attention, toujours coupé : {still_off}.",
     },
     "de": {
+        "sec_heater": "Heizung {n}",
+        "heater": "Heizung {n}",
+        "heater_desc": "Der Schalter, der diese Heizung versorgt. Außerhalb eines Tests sollen alle Heizungen eingeschaltet sein, und eine nach einem Neustart ausgeschaltete wird wieder eingeschaltet: Um eine außer Betrieb zu nehmen, leeren Sie ihren Platz.",
+        "heater_optional": "Leer lassen, wenn Sie weniger Heizungen haben.",
+        "power_sensor": "Leistung von Heizung {n} (optional)",
+        "power_sensor_desc": "Wird für eine Red-Sea-Steckdose oder eine smarte Steckdose automatisch gefunden: leer lassen. Nur nötig, wenn der Zähler dieser Heizung an einem anderen Gerät hängt.",
         "sec_measure": "Messung und Verlauf",
-        "power_sensors": "Leistungssensoren (optional)",
-        "power_sensors_desc": "Werden für eine Red-Sea-Steckdose oder eine smarte Steckdose automatisch gefunden: leer lassen. Nur nötig, wenn der Zähler an einem anderen Gerät hängt, dann ein Sensor pro Heizung in derselben Reihenfolge wie die Heizungsliste.",
         "power_threshold": "Verbrauchsschwelle",
         "power_threshold_desc": "Oberhalb dieses Werts gilt eine Heizung als verbrauchend, darunter oder gleich als nicht verbrauchend. Über dem Standby-Wert des Zählers halten.",
         "result_entity": "Letztes Ergebnis (optional)",
         "result_entity_desc": "Ein Text-Helfer, der Datum und Ergebnis jedes Laufs erhält. Sein Verlauf behält die früheren. Maximale Länge auf 255 setzen.",
-        "msg_skip_power_list": "Test nicht gestartet: Geben Sie so viele Leistungssensoren wie Heizungen an.",
         "msg_skip_driven": "Test nicht gestartet: Eine Steckdose folgt einem Fühler oder Zeitplan, bitte auf manuell stellen.",
         "msg_stuck": "{stuck} verbraucht nach dem Abschalten weiter: Relais verklebt? Test gestoppt, bitte sofort prüfen.",
         "msg_dead": "{heater} hat nichts verbraucht, während das Becken abkühlte: {start}° → {end}° in {minutes} Min. Diese Heizung scheint defekt.",
@@ -746,13 +754,6 @@ STRINGS: dict[str, dict[str, str]] = {
             "Mindestens zwei Heizungen sind erforderlich."
         ),
         "sec_equipment": "Ausstattung",
-        "heaters": "Heizungen",
-        "heaters_desc": (
-            "Die Schalter, die die Heizungen versorgen. Außerhalb eines Tests "
-            "sollen alle eingeschaltet sein, und jede nach einem Neustart "
-            "ausgeschaltete Heizung wird wieder eingeschaltet: Um eine außer "
-            "Betrieb zu nehmen, entfernen Sie sie aus dieser Liste."
-        ),
         "sensors": "Temperatursensoren",
         "sensors_desc": (
             "Die Fühler im Wasser. Es wird der Median verwendet: Bei drei "
@@ -837,14 +838,17 @@ STRINGS: dict[str, dict[str, str]] = {
         "msg_still_off": "Achtung, weiterhin aus: {still_off}.",
     },
     "es": {
+        "sec_heater": "Calentador {n}",
+        "heater": "Calentador {n}",
+        "heater_desc": "El interruptor que alimenta este calentador. Todos los calentadores deben estar encendidos fuera de una prueba, y uno que se encuentre apagado tras un reinicio se vuelve a encender: para retirar uno del servicio, vacíe su casilla.",
+        "heater_optional": "Déjelo vacío si tiene menos calentadores.",
+        "power_sensor": "Potencia del calentador {n} (opcional)",
+        "power_sensor_desc": "Se encuentra automáticamente para un enchufe Red Sea o un enchufe inteligente: déjelo vacío. Solo es útil si el medidor de este calentador está en otro dispositivo.",
         "sec_measure": "Medición e historial",
-        "power_sensors": "Sensores de potencia (opcional)",
-        "power_sensors_desc": "Se encuentran automáticamente para un enchufe Red Sea o un enchufe inteligente: déjelo vacío. Solo es útil si el medidor está en otro dispositivo, con un sensor por calentador, en el mismo orden que la lista de calentadores.",
         "power_threshold": "Umbral de consumo",
         "power_threshold_desc": "Por encima de este valor un calentador se considera en consumo; igual o por debajo, sin consumo. Manténgalo por encima del reposo del medidor.",
         "result_entity": "Último resultado (opcional)",
         "result_entity_desc": "Un ayudante de texto que recibe la fecha y el resultado de cada ejecución. Su historial conserva los anteriores. Dele una longitud máxima de 255.",
-        "msg_skip_power_list": "Prueba no iniciada: indique tantos sensores de potencia como calentadores.",
         "msg_skip_driven": "Prueba no iniciada: un enchufe sigue una sonda o un programa, póngalo en manual.",
         "msg_stuck": "{stuck} sigue consumiendo tras el corte: ¿relé pegado? Prueba detenida, revíselo ahora.",
         "msg_dead": "{heater} no consumió nada mientras el acuario se enfriaba: {start}° → {end}° en {minutes} min. Este calentador parece averiado.",
@@ -869,13 +873,6 @@ STRINGS: dict[str, dict[str, str]] = {
             "calentadores."
         ),
         "sec_equipment": "Equipo",
-        "heaters": "Calentadores",
-        "heaters_desc": (
-            "Los interruptores que alimentan los calentadores. Fuera de una "
-            "prueba deben estar todos encendidos, y cualquier calentador "
-            "apagado tras un reinicio se vuelve a encender: para retirar uno "
-            "del servicio, quítelo de esta lista."
-        ),
         "sensors": "Sensores de temperatura",
         "sensors_desc": (
             "Las sondas en el agua. Se usa la mediana: con tres sondas, una "
@@ -964,14 +961,17 @@ STRINGS: dict[str, dict[str, str]] = {
         "msg_still_off": "Atención, sigue apagado: {still_off}.",
     },
     "it": {
+        "sec_heater": "Riscaldatore {n}",
+        "heater": "Riscaldatore {n}",
+        "heater_desc": "L'interruttore che alimenta questo riscaldatore. Tutti i riscaldatori devono essere accesi fuori da un test, e uno trovato spento dopo un riavvio viene riacceso: per toglierne uno dal servizio, svuotate il suo slot.",
+        "heater_optional": "Lasciate vuoto se avete meno riscaldatori.",
+        "power_sensor": "Potenza del riscaldatore {n} (opzionale)",
+        "power_sensor_desc": "Trovata automaticamente per una presa Red Sea o una presa smart: lasciate vuoto. Serve solo se il misuratore di questo riscaldatore è su un altro dispositivo.",
         "sec_measure": "Misura e cronologia",
-        "power_sensors": "Sensori di potenza (opzionale)",
-        "power_sensors_desc": "Trovati automaticamente per una presa Red Sea o una presa smart: lasciate vuoto. Serve solo se il misuratore è su un altro dispositivo, con un sensore per riscaldatore, nello stesso ordine dell'elenco dei riscaldatori.",
         "power_threshold": "Soglia di consumo",
         "power_threshold_desc": "Sopra questo valore un riscaldatore è considerato in consumo; pari o sotto, non in consumo. Mantenetela sopra lo standby del misuratore.",
         "result_entity": "Ultimo risultato (opzionale)",
         "result_entity_desc": "Un helper di testo che riceve la data e il risultato di ogni esecuzione. La sua cronologia conserva i precedenti. Impostate una lunghezza massima di 255.",
-        "msg_skip_power_list": "Test non avviato: indicate tanti sensori di potenza quanti riscaldatori.",
         "msg_skip_driven": "Test non avviato: una presa segue una sonda o un programma, mettetela in manuale.",
         "msg_stuck": "{stuck} consuma ancora dopo lo spegnimento: relè incollato? Test fermato, controllate subito.",
         "msg_dead": "{heater} non ha consumato nulla mentre la vasca si raffreddava: {start}° → {end}° in {minutes} min. Questo riscaldatore sembra guasto.",
@@ -995,13 +995,6 @@ STRINGS: dict[str, dict[str, str]] = {
             "riavvio vengono riaccesi. Servono almeno due riscaldatori."
         ),
         "sec_equipment": "Attrezzatura",
-        "heaters": "Riscaldatori",
-        "heaters_desc": (
-            "Gli interruttori che alimentano i riscaldatori. Fuori da un test "
-            "devono essere tutti accesi, e ogni riscaldatore trovato spento "
-            "dopo un riavvio viene riacceso: per metterne uno fuori servizio, "
-            "toglietelo da questo elenco."
-        ),
         "sensors": "Sensori di temperatura",
         "sensors_desc": (
             "Le sonde in acqua. Viene usata la mediana: con tre sonde, una "
@@ -1087,14 +1080,17 @@ STRINGS: dict[str, dict[str, str]] = {
         "msg_still_off": "Attenzione, ancora spento: {still_off}.",
     },
     "nl": {
+        "sec_heater": "Verwarming {n}",
+        "heater": "Verwarming {n}",
+        "heater_desc": "De schakelaar die deze verwarming voedt. Buiten een test horen alle verwarmingen aan te staan, en een die na een herstart uit staat gaat weer aan: om er een buiten dienst te stellen, maakt u zijn plaats leeg.",
+        "heater_optional": "Laat leeg als u minder verwarmingen hebt.",
+        "power_sensor": "Vermogen van verwarming {n} (optioneel)",
+        "power_sensor_desc": "Wordt automatisch gevonden voor een Red Sea-contactdoos of slimme stekker: laat leeg. Alleen nodig als de meter van deze verwarming op een ander apparaat zit.",
         "sec_measure": "Meting en geschiedenis",
-        "power_sensors": "Vermogenssensoren (optioneel)",
-        "power_sensors_desc": "Worden automatisch gevonden voor een Red Sea-contactdoos of slimme stekker: laat leeg. Alleen nodig als de meter op een ander apparaat zit, dan één sensor per verwarming, in dezelfde volgorde als de lijst met verwarmingen.",
         "power_threshold": "Verbruiksdrempel",
         "power_threshold_desc": "Boven deze waarde telt een verwarming als verbruikend, gelijk of eronder als niet verbruikend. Houd hem boven de stand-bywaarde van de meter.",
         "result_entity": "Laatste resultaat (optioneel)",
         "result_entity_desc": "Een teksthelper die de datum en het resultaat van elke run krijgt. Zijn geschiedenis bewaart de eerdere. Geef hem een maximale lengte van 255.",
-        "msg_skip_power_list": "Test niet gestart: geef evenveel vermogenssensoren als verwarmingen.",
         "msg_skip_driven": "Test niet gestart: een contactdoos volgt een sonde of programma, zet hem op handmatig.",
         "msg_stuck": "{stuck} verbruikt nog na het uitschakelen: relais vastgeplakt? Test gestopt, controleer het nu.",
         "msg_dead": "{heater} verbruikte niets terwijl de bak afkoelde: {start}° → {end}° in {minutes} min. Deze verwarming lijkt defect.",
@@ -1118,13 +1114,6 @@ STRINGS: dict[str, dict[str, str]] = {
             "gebleven gaan weer aan. Er zijn minstens twee verwarmingen nodig."
         ),
         "sec_equipment": "Apparatuur",
-        "heaters": "Verwarmingen",
-        "heaters_desc": (
-            "De schakelaars die de verwarmingen voeden. Buiten een test horen "
-            "ze allemaal aan te staan, en elke verwarming die na een herstart "
-            "uit staat gaat weer aan: haal er een uit deze lijst om hem buiten "
-            "gebruik te stellen."
-        ),
         "sensors": "Temperatuursensoren",
         "sensors_desc": (
             "De sondes in het water. De mediaan wordt gebruikt: bij drie "
@@ -1210,14 +1199,17 @@ STRINGS: dict[str, dict[str, str]] = {
         "msg_still_off": "Let op, nog steeds uit: {still_off}.",
     },
     "pl": {
+        "sec_heater": "Grzałka {n}",
+        "heater": "Grzałka {n}",
+        "heater_desc": "Przełącznik zasilający tę grzałkę. Poza testem wszystkie grzałki powinny być włączone, a grzałka wyłączona po restarcie jest włączana ponownie: aby wycofać jedną z użytku, opróżnij jej miejsce.",
+        "heater_optional": "Pozostaw puste, jeśli masz mniej grzałek.",
+        "power_sensor": "Moc grzałki {n} (opcjonalnie)",
+        "power_sensor_desc": "Wykrywana automatycznie dla gniazda Red Sea lub inteligentnej wtyczki: pozostaw puste. Potrzebna tylko, gdy licznik tej grzałki jest na innym urządzeniu.",
         "sec_measure": "Pomiar i historia",
-        "power_sensors": "Czujniki mocy (opcjonalnie)",
-        "power_sensors_desc": "Wykrywane automatycznie dla gniazda Red Sea lub inteligentnej wtyczki: pozostaw puste. Potrzebne tylko, gdy licznik jest na innym urządzeniu, wtedy po jednym czujniku na grzałkę, w tej samej kolejności co lista grzałek.",
         "power_threshold": "Próg poboru",
         "power_threshold_desc": "Powyżej tej wartości grzałka jest uznawana za pobierającą moc, poniżej lub przy równej za niepobierającą. Ustaw powyżej odczytu czuwania licznika.",
         "result_entity": "Ostatni wynik (opcjonalnie)",
         "result_entity_desc": "Pomocnik tekstowy otrzymujący datę i wynik każdego uruchomienia. Jego historia zachowuje poprzednie. Ustaw maksymalną długość 255.",
-        "msg_skip_power_list": "Test nieuruchomiony: podaj tyle czujników mocy, ile grzałek.",
         "msg_skip_driven": "Test nieuruchomiony: gniazdo podąża za sondą lub harmonogramem, przełącz je na tryb ręczny.",
         "msg_stuck": "{stuck} nadal pobiera moc po wyłączeniu: sklejony przekaźnik? Test zatrzymany, sprawdź natychmiast.",
         "msg_dead": "{heater} nic nie pobrała, gdy akwarium stygło: {start}° → {end}° w {minutes} min. Ta grzałka wygląda na uszkodzoną.",
@@ -1241,13 +1233,6 @@ STRINGS: dict[str, dict[str, str]] = {
             "Potrzebne są co najmniej dwie grzałki."
         ),
         "sec_equipment": "Sprzęt",
-        "heaters": "Grzałki",
-        "heaters_desc": (
-            "Przełączniki zasilające grzałki. Poza testem wszystkie powinny "
-            "być włączone, a każda grzałka wyłączona po restarcie jest "
-            "włączana ponownie: aby wycofać jedną z użytku, usuń ją z tej "
-            "listy."
-        ),
         "sensors": "Czujniki temperatury",
         "sensors_desc": (
             "Sondy w wodzie. Używana jest mediana: przy trzech sondach jedna "
@@ -1331,14 +1316,17 @@ STRINGS: dict[str, dict[str, str]] = {
         "msg_still_off": "Uwaga, nadal wyłączone: {still_off}.",
     },
     "pt": {
+        "sec_heater": "Aquecedor {n}",
+        "heater": "Aquecedor {n}",
+        "heater_desc": "O interruptor que alimenta este aquecedor. Todos os aquecedores devem estar ligados fora de um teste, e um que esteja desligado após um reinício volta a ligar-se: para retirar um de serviço, esvazie a sua posição.",
+        "heater_optional": "Deixe vazio se tiver menos aquecedores.",
+        "power_sensor": "Potência do aquecedor {n} (opcional)",
+        "power_sensor_desc": "Encontrada automaticamente para uma tomada Red Sea ou uma tomada inteligente: deixe vazio. Só é útil se o medidor deste aquecedor estiver noutro dispositivo.",
         "sec_measure": "Medição e histórico",
-        "power_sensors": "Sensores de potência (opcional)",
-        "power_sensors_desc": "Encontrados automaticamente para uma tomada Red Sea ou uma tomada inteligente: deixe vazio. Só é útil se o medidor estiver noutro dispositivo, com um sensor por aquecedor, pela mesma ordem da lista de aquecedores.",
         "power_threshold": "Limiar de consumo",
         "power_threshold_desc": "Acima deste valor um aquecedor conta como a consumir; igual ou abaixo, como sem consumo. Mantenha-o acima do repouso do medidor.",
         "result_entity": "Último resultado (opcional)",
         "result_entity_desc": "Um auxiliar de texto que recebe a data e o resultado de cada execução. O seu histórico guarda os anteriores. Dê-lhe um comprimento máximo de 255.",
-        "msg_skip_power_list": "Teste não iniciado: indique tantos sensores de potência como aquecedores.",
         "msg_skip_driven": "Teste não iniciado: uma tomada segue uma sonda ou um programa, passe-a para manual.",
         "msg_stuck": "{stuck} continua a consumir após o corte: relé colado? Teste parado, verifique já.",
         "msg_dead": "{heater} não consumiu nada enquanto o aquário arrefecia: {start}° → {end}° em {minutes} min. Este aquecedor parece avariado.",
@@ -1363,13 +1351,6 @@ STRINGS: dict[str, dict[str, str]] = {
             "aquecedores."
         ),
         "sec_equipment": "Equipamento",
-        "heaters": "Aquecedores",
-        "heaters_desc": (
-            "Os interruptores que alimentam os aquecedores. Fora de um teste "
-            "devem estar todos ligados, e qualquer aquecedor desligado após "
-            "um reinício volta a ligar-se: para retirar um de serviço, "
-            "remova-o desta lista."
-        ),
         "sensors": "Sensores de temperatura",
         "sensors_desc": (
             "As sondas na água. É usada a mediana: com três sondas, uma só "
@@ -1458,6 +1439,44 @@ STRINGS: dict[str, dict[str, str]] = {
 }
 
 
+SLOT_COUNT = 4
+REQUIRED_SLOTS = 2
+
+
+def heater_slots(s: dict[str, str]) -> str:
+    """One section per heater, pairing its switch with its own meter."""
+    parts = []
+    for n in range(1, SLOT_COUNT + 1):
+        required = n <= REQUIRED_SLOTS
+        heater_desc = s["heater_desc"] if required else (
+            s["heater_desc"] + " " + s["heater_optional"]
+        )
+        default = "" if required else '\n          default: ""'
+        collapsed = "" if required else "\n      collapsed: true"
+        parts.append(f"""    heater_{n}_section:
+      name: {s["sec_heater"].format(n=n)}
+      icon: mdi:heating-coil{collapsed}
+      input:
+        heater_{n}:
+          name: {s["heater"].format(n=n)}
+          description: >
+            {heater_desc}{default}
+          selector:
+            entity:
+              domain: switch
+        power_sensor_{n}:
+          name: {s["power_sensor"].format(n=n)}
+          description: >
+            {s["power_sensor_desc"]}
+          default: ""
+          selector:
+            entity:
+              domain: sensor
+              device_class: power
+""")
+    return "\n".join(parts)
+
+
 def header(lang: str, version: str) -> str:
     """Blueprint metadata and input selectors for one language."""
     s = STRINGS[lang]
@@ -1474,16 +1493,8 @@ blueprint:
   input:
     equipment_section:
       name: {s["sec_equipment"]}
-      icon: mdi:heating-coil
+      icon: mdi:thermometer-water
       input:
-        heaters:
-          name: {s["heaters"]}
-          description: >
-            {s["heaters_desc"]}
-          selector:
-            entity:
-              domain: switch
-              multiple: true
         temperature_sensors:
           name: {s["sensors"]}
           description: >
@@ -1493,6 +1504,7 @@ blueprint:
               domain: sensor
               multiple: true
 
+{heater_slots(s)}
     schedule_section:
       name: {s["sec_schedule"]}
       icon: mdi:calendar-clock
@@ -1589,16 +1601,6 @@ blueprint:
               step: 0.1
               unit_of_measurement: "°"
               mode: box
-        power_sensors:
-          name: {s["power_sensors"]}
-          description: >
-            {s["power_sensors_desc"]}
-          default: []
-          selector:
-            entity:
-              domain: sensor
-              device_class: power
-              multiple: true
         power_threshold:
           name: {s["power_threshold"]}
           description: >

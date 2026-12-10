@@ -11,16 +11,8 @@ blueprint:
   input:
     equipment_section:
       name: Ausstattung
-      icon: mdi:heating-coil
+      icon: mdi:thermometer-water
       input:
-        heaters:
-          name: Heizungen
-          description: >
-            Die Schalter, die die Heizungen versorgen. Außerhalb eines Tests sollen alle eingeschaltet sein, und jede nach einem Neustart ausgeschaltete Heizung wird wieder eingeschaltet: Um eine außer Betrieb zu nehmen, entfernen Sie sie aus dieser Liste.
-          selector:
-            entity:
-              domain: switch
-              multiple: true
         temperature_sensors:
           name: Temperatursensoren
           description: >
@@ -29,6 +21,94 @@ blueprint:
             entity:
               domain: sensor
               multiple: true
+
+    heater_1_section:
+      name: Heizung 1
+      icon: mdi:heating-coil
+      input:
+        heater_1:
+          name: Heizung 1
+          description: >
+            Der Schalter, der diese Heizung versorgt. Außerhalb eines Tests sollen alle Heizungen eingeschaltet sein, und eine nach einem Neustart ausgeschaltete wird wieder eingeschaltet: Um eine außer Betrieb zu nehmen, leeren Sie ihren Platz.
+          selector:
+            entity:
+              domain: switch
+        power_sensor_1:
+          name: Leistung von Heizung 1 (optional)
+          description: >
+            Wird für eine Red-Sea-Steckdose oder eine smarte Steckdose automatisch gefunden: leer lassen. Nur nötig, wenn der Zähler dieser Heizung an einem anderen Gerät hängt.
+          default: ""
+          selector:
+            entity:
+              domain: sensor
+              device_class: power
+
+    heater_2_section:
+      name: Heizung 2
+      icon: mdi:heating-coil
+      input:
+        heater_2:
+          name: Heizung 2
+          description: >
+            Der Schalter, der diese Heizung versorgt. Außerhalb eines Tests sollen alle Heizungen eingeschaltet sein, und eine nach einem Neustart ausgeschaltete wird wieder eingeschaltet: Um eine außer Betrieb zu nehmen, leeren Sie ihren Platz.
+          selector:
+            entity:
+              domain: switch
+        power_sensor_2:
+          name: Leistung von Heizung 2 (optional)
+          description: >
+            Wird für eine Red-Sea-Steckdose oder eine smarte Steckdose automatisch gefunden: leer lassen. Nur nötig, wenn der Zähler dieser Heizung an einem anderen Gerät hängt.
+          default: ""
+          selector:
+            entity:
+              domain: sensor
+              device_class: power
+
+    heater_3_section:
+      name: Heizung 3
+      icon: mdi:heating-coil
+      collapsed: true
+      input:
+        heater_3:
+          name: Heizung 3
+          description: >
+            Der Schalter, der diese Heizung versorgt. Außerhalb eines Tests sollen alle Heizungen eingeschaltet sein, und eine nach einem Neustart ausgeschaltete wird wieder eingeschaltet: Um eine außer Betrieb zu nehmen, leeren Sie ihren Platz. Leer lassen, wenn Sie weniger Heizungen haben.
+          default: ""
+          selector:
+            entity:
+              domain: switch
+        power_sensor_3:
+          name: Leistung von Heizung 3 (optional)
+          description: >
+            Wird für eine Red-Sea-Steckdose oder eine smarte Steckdose automatisch gefunden: leer lassen. Nur nötig, wenn der Zähler dieser Heizung an einem anderen Gerät hängt.
+          default: ""
+          selector:
+            entity:
+              domain: sensor
+              device_class: power
+
+    heater_4_section:
+      name: Heizung 4
+      icon: mdi:heating-coil
+      collapsed: true
+      input:
+        heater_4:
+          name: Heizung 4
+          description: >
+            Der Schalter, der diese Heizung versorgt. Außerhalb eines Tests sollen alle Heizungen eingeschaltet sein, und eine nach einem Neustart ausgeschaltete wird wieder eingeschaltet: Um eine außer Betrieb zu nehmen, leeren Sie ihren Platz. Leer lassen, wenn Sie weniger Heizungen haben.
+          default: ""
+          selector:
+            entity:
+              domain: switch
+        power_sensor_4:
+          name: Leistung von Heizung 4 (optional)
+          description: >
+            Wird für eine Red-Sea-Steckdose oder eine smarte Steckdose automatisch gefunden: leer lassen. Nur nötig, wenn der Zähler dieser Heizung an einem anderen Gerät hängt.
+          default: ""
+          selector:
+            entity:
+              domain: sensor
+              device_class: power
 
     schedule_section:
       name: Zeitplan
@@ -126,16 +206,6 @@ blueprint:
               step: 0.1
               unit_of_measurement: "°"
               mode: box
-        power_sensors:
-          name: Leistungssensoren (optional)
-          description: >
-            Werden für eine Red-Sea-Steckdose oder eine smarte Steckdose automatisch gefunden: leer lassen. Nur nötig, wenn der Zähler an einem anderen Gerät hängt, dann ein Sensor pro Heizung in derselben Reihenfolge wie die Heizungsliste.
-          default: []
-          selector:
-            entity:
-              domain: sensor
-              device_class: power
-              multiple: true
         power_threshold:
           name: Verbrauchsschwelle
           description: >
@@ -198,7 +268,23 @@ trigger:
     id: pause_end
 
 variables:
-  heaters: !input heaters
+  heater_1: !input heater_1
+  heater_2: !input heater_2
+  heater_3: !input heater_3
+  heater_4: !input heater_4
+  power_sensor_1: !input power_sensor_1
+  power_sensor_2: !input power_sensor_2
+  power_sensor_3: !input power_sensor_3
+  power_sensor_4: !input power_sensor_4
+  # Each slot pairs a heater with its own meter; an empty slot is skipped.
+  slots: >-
+    {{ [
+      {'heater': heater_1, 'power': power_sensor_1},
+      {'heater': heater_2, 'power': power_sensor_2},
+      {'heater': heater_3, 'power': power_sensor_3},
+      {'heater': heater_4, 'power': power_sensor_4},
+    ] | selectattr('heater') | list }}
+  heaters: "{{ slots | map(attribute='heater') | unique | list }}"
   temperature_sensors: !input temperature_sensors
   test_time: !input test_time
   cycle_days: !input cycle_days
@@ -208,7 +294,6 @@ variables:
   pause_entities: !input pause_entities
   room_sensor: !input room_sensor
   heater_setpoint: !input heater_setpoint
-  power_sensors: !input power_sensors
   power_threshold: !input power_threshold
   result_entity: !input result_entity
   notify_devices: !input notify_devices
@@ -243,13 +328,14 @@ action:
 
   - alias: "Find the meter and the mode of each heater"
     variables:
-      # The list given by hand wins, for a relay in series with a meter that
-      # sits on another device. A socket's mode comes with its role.
+      # A meter given in the heater's slot wins, for a relay in series with a
+      # meter that sits on another device; an empty one falls back to the
+      # lookup, heater by heater. A socket's mode comes with its role.
       links: >-
-        {%- set ns = namespace(items=[]) -%}
-        {%- set manual = power_sensors
-              if power_sensors | count == heaters | count else [] -%}
-        {%- for h in heaters -%}
+        {%- set ns = namespace(items=[], seen=[]) -%}
+        {%- for slot in slots if slot.heater not in ns.seen -%}
+          {%- set h = slot.heater -%}
+          {%- set ns.seen = ns.seen + [h] -%}
           {%- set role = state_attr(h, 'reef_role') or '' -%}
           {%- set prefix = role[:-7] if role.endswith('_on_off') else '' -%}
           {%- set d = device_id(h) -%}
@@ -265,7 +351,7 @@ action:
                 prefix ~ '_mode') | list) if prefix else [] -%}
           {%- set ns.items = ns.items + [{
             'heater': h,
-            'power': manual[loop.index0] if manual else meter,
+            'power': slot.power or meter,
             'mode': modes[0] if modes else '',
           }] -%}
         {%- endfor -%}
@@ -308,7 +394,6 @@ action:
       skip_reason: >-
         {%- if not is_test -%}
         {%- elif heaters | count < 2 -%} too_few
-        {%- elif power_sensors | count not in [0, heaters | count] -%} power_list
         {%- elif paused_at_start -%} paused
         {%- elif start_temp is not number -%} no_temperature
         {%- elif start_temp < abort_temperature -%} too_cold
@@ -519,7 +604,6 @@ action:
         {%- if not is_test -%}
           {%- if to_restore | count > 0 -%}Ein Test wurde durch einen Neustart unterbrochen: Heizungen wieder eingeschaltet.{%- endif -%}
         {%- elif skip_reason == 'too_few' -%}Test nicht gestartet: Mindestens zwei Heizungen sind nötig.
-        {%- elif skip_reason == 'power_list' -%}Test nicht gestartet: Geben Sie so viele Leistungssensoren wie Heizungen an.
         {%- elif skip_reason == 'paused' -%}Test nicht gestartet: Wartung läuft.
         {%- elif skip_reason == 'no_temperature' -%}Test nicht gestartet: keine Temperatur verfügbar.
         {%- elif skip_reason == 'too_cold' -%}Test nicht gestartet: {{ start_text }}° liegt unter {{ abort_temperature }}°.
