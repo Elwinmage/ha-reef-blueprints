@@ -76,6 +76,9 @@ NOTIFY_VARIABLES
   notify_unavailable: !input notify_unavailable
   watched_devices: !input watched_devices
   start_time: !input start_time
+  notify_email: !input notify_email
+  email_entity: !input email_entity
+  email_base_url: !input email_base_url
   # The shared contract. Every integration of the ecosystem tags its
   # maintenance buttons with a reef_role starting with this prefix.
   role_maintenance_prefix: "maint_"
@@ -123,6 +126,9 @@ action:
                   'type': 'maintenance',
                   'device': dname,
                   'message': MSG_OVERDUE,
+                  'name': e.attributes.get('friendly_name') or e.entity_id,
+                  'entity_id': e.entity_id,
+                  'days_left': dl,
                 }] -%}
               {%- endif -%}
             {%- endif -%}
@@ -152,23 +158,142 @@ action:
 
         {{ ns.items }}
 
-  - alias: "Notify for each alert"
-    if:
-      - "{{ alerts | length > 0 }}"
-    then:
+  - alias: "Deliver notifications independently"
+    parallel:
+      - sequence:
+          - alias: "Notify for each alert"
+            if:
+              - "{{ alerts | length > 0 }}"
+            then:
 NOTIFY_PLAN
-      - repeat:
-          for_each: "{{ alerts }}"
-          sequence:
-            - variables:
-                title: "TITLE_PREFIX{{ repeat.item.device }}"
-                message: "{{ repeat.item.message }}"
-                # Unique tag per (device, alert type) so a new notification
-                # replaces the previous one instead of stacking.
-                notif_tag: "reef_{{ repeat.item.device }}_{{ repeat.item.type }}"
-                # Decides the alert_once flag when the alert is sent.
-                alert_type: "{{ repeat.item.type }}"
+              - repeat:
+                  for_each: "{{ alerts }}"
+                  sequence:
+                    - variables:
+                        title: "TITLE_PREFIX{{ repeat.item.device }}"
+                        message: "{{ repeat.item.message }}"
+                        # Unique tag per (device, alert type) so a new notification
+                        # replaces the previous one instead of stacking.
+                        notif_tag: "reef_{{ repeat.item.device }}_{{ repeat.item.type }}"
+                        # Decides the alert_once flag when the alert is sent.
+                        alert_type: "{{ repeat.item.type }}"
 NOTIFY_SEND
+      - sequence:
+          - alias: "Send maintenance email notifications"
+            if:
+              - "{{ notify_email and email_entity | length > 0 }}"
+            then:
+              - variables:
+                  smtp_recipients: >-
+                    {%- set ns = namespace(items=[]) -%}
+                    {%- set selected = [email_entity] if email_entity is string else email_entity -%}
+                    {%- if selected is sequence and config_entry_id is defined and config_entry_attr is defined -%}
+                      {%- set available = states.notify | map(attribute='entity_id') | list -%}
+                      {%- for entity in selected | unique | list -%}
+                        {%- if entity in available -%}
+                          {%- set entry_id = config_entry_id(entity) -%}
+                          {%- if entry_id and config_entry_attr(entry_id, 'domain') == 'smtp' -%}
+                            {%- set ns.items = ns.items + [entity] -%}
+                          {%- endif -%}
+                        {%- endif -%}
+                      {%- endfor -%}
+                    {%- endif -%}
+                    {{ ns.items }}
+                  maint_tasks: >-
+                    {{ alerts | selectattr('type', 'eq', 'maintenance') | list }}
+              - if:
+                  - "{{ smtp_recipients | length > 0 and maint_tasks | length > 0 }}"
+                then:
+                  - variables:
+                      digest_text: >-
+                        {%- set due_today = maint_tasks | selectattr('days_left', 'eq', 0) | list | count -%}
+                        {%- set overdue = maint_tasks | selectattr('days_left', 'lt', 0) | list | count -%}
+                        {%- set ns = namespace(lines=[]) -%}
+                        {%- for t in maint_tasks -%}
+                          {%- set status = MSG_EMAIL_STATUS_DUE if t.days_left == 0 else MSG_EMAIL_STATUS_OVERDUE.replace('{days}', (-t.days_left) | string) -%}
+                          {%- set ns.lines = ns.lines + ['• ' ~ t.name ~ ' (' ~ t.device ~ ') — ' ~ status] -%}
+                        {%- endfor -%}
+                        {{ MSG_EMAIL_TITLE }}
+
+                        {{ MSG_EMAIL_DUE_OVERDUE }}
+
+                        {{ ns.lines | join('\\n') }}
+
+                        {{ MSG_EMAIL_INTRO }}
+                        {%- set base = email_base_url | trim -%}
+                        {% if base.startswith('https://') or base.startswith('http://') %}
+                        {{ MSG_EMAIL_OPEN_TASK }}: {{ base }}
+                        {% endif %}
+                      digest_html: >-
+                        {%- set due_today = maint_tasks | selectattr('days_left', 'eq', 0) | list | count -%}
+                        {%- set overdue = maint_tasks | selectattr('days_left', 'lt', 0) | list | count -%}
+                        {%- set base = email_base_url | trim -%}
+                        {%- if not (base.startswith('https://') or base.startswith('http://')) -%}
+                          {%- set base = '' -%}
+                        {%- endif -%}
+                        <div style="margin:0;padding:24px;background-color:#f1f5f9;font-family:Arial,sans-serif;color:#0f172a;color-scheme:light;forced-color-adjust:none;">
+                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#ffffff" style="max-width:640px;margin:0 auto;border-collapse:separate;background-color:#ffffff;border:1px solid #fde68a;border-radius:14px;">
+                        <tr>
+                        <td style="padding:24px;border-left:4px solid #d97706;">
+                        <div style="font-size:13px;line-height:20px;color:#b45309;font-weight:bold;text-transform:uppercase;letter-spacing:1px;">{{ MSG_EMAIL_EYEBROW }}</div>
+                        <div style="margin-top:12px;font-size:18px;line-height:26px;font-weight:bold;color:#0f172a;">{{ MSG_EMAIL_TITLE }}</div>
+                        <div style="margin-top:8px;font-size:32px;line-height:40px;font-weight:bold;color:#0f172a;">{{ maint_tasks | length }}</div>
+                        <div style="margin-top:4px;font-size:15px;line-height:23px;color:#475569;">{{ MSG_EMAIL_TASKS_LABEL }}</div>
+                        <div style="margin-top:8px;font-size:15px;line-height:23px;color:#475569;">{{ MSG_EMAIL_DUE_OVERDUE }}</div>
+                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:24px;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">
+                        <tr>
+                        <td valign="top" style="padding:14px;font-size:12px;line-height:18px;color:#64748b;">{{ MSG_EMAIL_REPORT_DATE | upper }}<br>
+                        <span style="font-size:15px;line-height:22px;font-weight:bold;color:#0f172a;">{{ now().strftime("%Y-%m-%d") }}</span>
+                        <br>
+                        <span style="font-size:12px;line-height:18px;color:#64748b;">{{ now().strftime("%H:%M") }}</span>
+                        </td>
+                        </tr>
+                        </table>
+                        {%- for t in maint_tasks %}<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:12px;table-layout:fixed;">
+                        <tr>
+                        <td width="100%" valign="top" style="padding:14px;border:1px solid #e2e8f0;border-top:4px solid {% if t.days_left < 0 %}#dc2626{% else %}#d97706{% endif %};border-radius:8px;background-color:#ffffff;">
+                        <div style="font-size:15px;line-height:22px;font-weight:bold;color:#0f172a;">{{ t.name | e }}</div>
+                        <div style="margin-top:4px;font-size:12px;line-height:18px;color:#64748b;">{{ t.device | e }}</div>
+                        <div style="margin-top:8px;font-size:12px;line-height:18px;font-weight:bold;color:{% if t.days_left < 0 %}#dc2626{% else %}#b45309{% endif %};">{% if t.days_left < 0 %}{{ MSG_EMAIL_STATUS_OVERDUE.replace('{days}', (-t.days_left) | string) }}{% else %}{{ MSG_EMAIL_STATUS_DUE }}{% endif %}</div>
+                        </td></tr>
+                        </table>{% endfor %}
+                        <div style="margin-top:28px;font-size:15px;line-height:22px;font-weight:bold;color:#0f172a;">{{ MSG_EMAIL_ROUTINE_TITLE }}</div>
+                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:12px;table-layout:fixed;">
+                        <tr>
+                        <td width="32%" valign="top" style="padding:12px 8px;border-top:4px solid #d97706;background-color:#fffbeb;font-size:12px;line-height:18px;color:#64748b;">
+                        <b style="color:#b45309;">1 &nbsp; {{ MSG_EMAIL_STEP_DUE }}</b>
+                        <br>{{ MSG_EMAIL_STEP_DUE_DESC }}</td>
+                        <td width="2%" align="center" style="font-size:16px;color:#94a3b8;">&rarr;</td>
+                        <td width="32%" valign="top" style="padding:12px 8px;border-top:4px solid #2563eb;background-color:#eff6ff;font-size:12px;line-height:18px;color:#64748b;">
+                        <b style="color:#1d4ed8;">2 &nbsp; {{ MSG_EMAIL_STEP_COMPLETE }}</b>
+                        <br>{{ MSG_EMAIL_STEP_COMPLETE_DESC }}</td>
+                        <td width="2%" align="center" style="font-size:16px;color:#94a3b8;">&rarr;</td>
+                        <td width="32%" valign="top" style="padding:12px 8px;border-top:4px solid #15803d;background-color:#f0fdf4;font-size:12px;line-height:18px;color:#64748b;">
+                        <b style="color:#15803d;">3 &nbsp; {{ MSG_EMAIL_STEP_RESET }}</b>
+                        <br>{{ MSG_EMAIL_STEP_RESET_DESC }}</td>
+                        </tr>
+                        </table>
+                        <div style="margin-top:22px;font-size:15px;line-height:22px;color:#475569;">{{ MSG_EMAIL_INTRO }}</div>
+                        {% if base %}<table role="presentation" cellspacing="0" cellpadding="0" align="center" style="margin:24px auto 0;">
+                        <tr><td bgcolor="#245b80" align="center" style="padding:12px 18px;border-radius:8px;">
+                        <a href="{{ base | e }}" style="display:inline-block;color:#ffffff !important;-webkit-text-fill-color:#ffffff !important;text-decoration:none;font-weight:bold;font-size:14px;"><font color="#ffffff">{{ MSG_EMAIL_OPEN_TASK }}</font></a>
+                        </td></tr></table>{% endif %}
+                        </td>
+                        </tr>
+                        </table>
+                        </div>
+                  - repeat:
+                      for_each: "{{ smtp_recipients }}"
+                      sequence:
+                        - service: smtp.send_message
+                          continue_on_error: true
+                          target:
+                            entity_id: "{{ repeat.item }}"
+                          data:
+                            title: >-
+                              TITLE_PREFIX{{ MSG_EMAIL_TITLE }}
+                            message: "{{ digest_text }}"
+                            html: "{{ digest_html }}"
 """
 
 # ---------------------------------------------------------------------------
@@ -179,52 +304,33 @@ STRINGS: dict[str, dict[str, str]] = {
     "en": {
         "name": "Reef maintenance watch",
         "description": (
-            "Notifies you about **overdue maintenance** on any integration of "
-            "the ReefTech ecosystem, and about **devices that went "
-            "unreachable**.\\n\\n"
-            "Maintenance detection needs no configuration: it finds the tasks "
-            "through the `reef_role` attribute, so ha-reefbeat-component, "
-            "ha-aquamedic-component and ha-reef-maintenance-component are all "
-            "covered, and so is any future integration publishing the same "
-            "contract.\\n\\n"
-            "Reachability works from the device list you pick below. Home "
-            "Assistant hides the attributes of an unavailable entity, so this "
-            "check cannot discover devices on its own."
+            "Receive notifications when aquarium maintenance tasks become due or overdue, or when monitored devices become unreachable.\n\n"
+            "Maintenance tasks are automatically discovered across compatible ReefTech integrations. No manual task selection is required.\n\n"
+            "Choose your notification preferences, reminder schedule, and the devices you wish to monitor below."
         ),
         "notify_section": "Notification targets",
         "notify_channel": "Android channel (optional)",
         "notify_channel_desc": (
-            "Channel name passed in `data.channel`, to group these "
-            "notifications and give them their own sound or priority. Leave "
-            "empty for the default channel. iOS ignores this field."
+            "Group Android notifications in a named channel so you can customize their sound and "
+            "priority on the device. Leave empty for the default channel. This setting does not "
+            "affect iOS devices."
         ),
-        "maintenance_section": "Maintenance overdue",
-        "notify_maintenance": "Enable",
-        "notify_maintenance_desc": (
-            "Watches every button carrying a `reef_role` that starts with "
-            "`maint_`, and alerts when its `days_left` reaches zero or goes "
-            "negative."
-        ),
-        "respect_switch": "Respect the per-task notification switches",
-        "respect_switch_desc": (
-            "When enabled, a task whose «(notifications)» switch is off is "
-            "skipped even when overdue. Leave it on unless you want the alert "
-            "regardless of the switches."
-        ),
+        "maintenance_section": "Maintenance reminders",
+        "notify_maintenance": "Enable maintenance reminders",
+        "notify_maintenance_desc": "Automatically notify you when maintenance tasks are due or overdue.",
+        "respect_switch": "Respect individual task notification settings",
+        "respect_switch_desc": "Skip maintenance tasks whose individual notifications have been turned off.",
         "reminder_hours": "Reminder interval (hours)",
         "reminder_hours_desc": (
-            "How often a maintenance alert is re-sent while the task stays "
-            "overdue. Set 1 for hourly, 24 for once a day. Unreachable-device "
-            "alerts are always sent once and do not repeat."
+            "How often to repeat maintenance reminders. Set to 24 hours for one reminder per day."
         ),
         "unreachable_section": "Unreachable devices",
-        "notify_unavailable": "Enable",
-        "watched_devices": "Devices to watch",
+        "notify_unavailable": "Enable unreachable-device notifications",
+        "notify_unavailable_desc": "Receive a mobile notification when a monitored device becomes unreachable.",
+        "watched_devices": "Devices to monitor",
         "watched_devices_desc": (
-            "A device is reported unreachable when all of its entities are "
-            "unavailable. The list is explicit because an unavailable entity "
-            "no longer exposes the `reef_role` attribute this blueprint would "
-            "otherwise use to find it. Leave empty to disable the check."
+            "A device is reported unreachable when all its entities are unavailable. Select the "
+            "devices to monitor. Leave empty to disable device monitoring."
         ),
         "msg_overdue": "Maintenance overdue by {days} days: {task}",
         "msg_due_today": "Maintenance due today: {task}",
@@ -235,58 +341,81 @@ STRINGS: dict[str, dict[str, str]] = {
             "Time of the first maintenance reminder each day. Checks run every five minutes, "
             "so a start time of 6:02 AM will send the reminder at 6:05 AM."
         ),
+        "notify_email": "Email notifications",
+        "notify_email_desc": (
+            "Send a summary of all due and overdue maintenance tasks by email at each scheduled "
+            "reminder."
+        ),
+        "email_entity": "Email recipients",
+        "email_entity_desc": (
+            "Choose one or more SMTP recipients for formatted emails. Requires Home "
+            "Assistant 2026.8 or later. Leave empty to skip formatted emails. To "
+            "avoid extra messages, keep these addresses out of the general recipients "
+            "and groups above."
+        ),
+        "email_base_url": "Maintenance dashboard URL (optional)",
+        "email_base_url_desc": (
+            "Enter the full URL of your aquarium maintenance dashboard to include a direct link "
+            "in the email. Use an address accessible from your email device. Leave empty for no "
+            "link."
+        ),
+        "email_eyebrow": "Reef Maintenance",
+        "email_title": "Maintenance Due",
+        "email_tasks_label": "Tasks needing attention",
+        "email_due_overdue": "{due_today} due today, {overdue} overdue",
+        "email_intro": (
+            "Complete each task, then press its button in Home Assistant to reset the"
+            " timer."
+        ),
+        "email_status_due": "Due today",
+        "email_status_overdue": "Days overdue: {days}",
+        "email_open_task": "Open Maintenance Dashboard",
+        "email_report_date": "Report date",
+        "email_routine_title": "Routine",
+        "email_step_due": "DUE",
+        "email_step_due_desc": "A task is due or overdue",
+        "email_step_complete": "COMPLETE",
+        "email_step_complete_desc": "Perform the maintenance",
+        "email_step_reset": "RESET",
+        "email_step_reset_desc": "Press the task button in Home Assistant",
     },
     "fr": {
         "name": "Surveillance maintenance récif",
         "description": (
-            "Vous prévient des **entretiens en retard** sur toutes les "
-            "intégrations de l'écosystème ReefTech, et des **appareils devenus "
-            "injoignables**.\\n\\n"
-            "La détection des entretiens ne demande aucune configuration : "
-            "elle trouve les tâches par l'attribut `reef_role`, donc "
-            "ha-reefbeat-component, ha-aquamedic-component et "
-            "ha-reef-maintenance-component sont couverts, ainsi que toute "
-            "future intégration publiant le même contrat.\\n\\n"
-            "L'injoignabilité s'appuie sur la liste d'appareils que vous "
-            "choisissez ci-dessous. Home Assistant masque les attributs d'une "
-            "entité indisponible : ce contrôle ne peut donc pas découvrir les "
-            "appareils tout seul."
+            "Recevez des notifications lorsque des tâches d’entretien de l’aquarium sont à faire ou en retard, ou lorsque des appareils surveillés deviennent injoignables.\n\n"
+            "Les tâches d’entretien sont détectées automatiquement dans les intégrations ReefTech compatibles. Aucune sélection manuelle des tâches n’est nécessaire.\n\n"
+            "Choisissez ci-dessous vos préférences de notification, la fréquence des rappels et les appareils à surveiller."
         ),
         "notify_section": "Destinataires des notifications",
         "notify_channel": "Canal Android (optionnel)",
         "notify_channel_desc": (
-            "Nom de canal passé dans `data.channel`, pour regrouper ces "
-            "notifications et leur donner un son ou une priorité propres. "
-            "Laissez vide pour le canal par défaut. iOS ignore ce champ."
+            "Regroupez les notifications Android dans un canal nommé pour personnaliser leur son "
+            "et leur priorité sur l’appareil. Laissez vide pour utiliser le canal par défaut. Ce "
+            "réglage n’affecte pas iOS."
         ),
-        "maintenance_section": "Entretien en retard",
-        "notify_maintenance": "Activer",
+        "maintenance_section": "Rappels d’entretien",
+        "notify_maintenance": "Activer les rappels d’entretien",
         "notify_maintenance_desc": (
-            "Surveille chaque bouton portant un `reef_role` commençant par "
-            "`maint_`, et alerte quand son `days_left` atteint zéro ou "
-            "devient négatif."
+            "Vous avertit automatiquement lorsque des tâches d’entretien sont à faire ou en "
+            "retard."
         ),
-        "respect_switch": "Respecter les interrupteurs de notification par tâche",
+        "respect_switch": "Respecter les réglages de notification de chaque tâche",
         "respect_switch_desc": (
-            "Si activé, une tâche dont l'interrupteur « (notifications) » est "
-            "coupé est ignorée même en retard. Laissez activé, sauf si vous "
-            "voulez l'alerte quels que soient les interrupteurs."
+            "Ignorer les tâches d’entretien dont les notifications individuelles sont "
+            "désactivées."
         ),
         "reminder_hours": "Intervalle de rappel (heures)",
-        "reminder_hours_desc": (
-            "Fréquence de renvoi d'une alerte de maintenance tant que la "
-            "tâche reste en retard. 1 pour chaque heure, 24 pour une fois par "
-            "jour. Les alertes d'appareils injoignables ne sont envoyées "
-            "qu'une seule fois."
-        ),
+        "reminder_hours_desc": "Fréquence des rappels d’entretien. Choisissez 24 heures pour un rappel par jour.",
         "unreachable_section": "Appareils injoignables",
-        "notify_unavailable": "Activer",
+        "notify_unavailable": "Activer les notifications d’appareils injoignables",
+        "notify_unavailable_desc": (
+            "Recevez une notification mobile lorsqu’un appareil surveillé devient injoignable."
+        ),
         "watched_devices": "Appareils à surveiller",
         "watched_devices_desc": (
-            "Un appareil est signalé injoignable quand toutes ses entités sont "
-            "indisponibles. La liste est explicite car une entité indisponible "
-            "n'expose plus l'attribut `reef_role` qui aurait permis de la "
-            "trouver. Laissez vide pour désactiver ce contrôle."
+            "Un appareil est signalé comme injoignable lorsque toutes ses entités sont "
+            "indisponibles. Sélectionnez les appareils à surveiller. Laissez vide pour désactiver "
+            "la surveillance."
         ),
         "msg_overdue": "Entretien en retard de {days} jours : {task}",
         "msg_due_today": "Entretien à faire aujourd'hui : {task}",
@@ -298,59 +427,83 @@ STRINGS: dict[str, dict[str, str]] = {
             "toutes les cinq minutes. Si vous choisissez 6 h 02, le rappel sera envoyé à 6 h "
             "05."
         ),
+        "notify_email": "Notifications par e-mail",
+        "notify_email_desc": (
+            "Envoyer un récapitulatif des tâches d’entretien à faire ou en retard par e-mail à "
+            "chaque rappel programmé."
+        ),
+        "email_entity": "Destinataires des e-mails",
+        "email_entity_desc": (
+            "Choisissez un ou plusieurs destinataires SMTP pour les e-mails mis en "
+            "forme. Home Assistant 2026.8 ou ultérieur est requis. Laissez ce champ "
+            "vide pour désactiver ces e-mails. Pour éviter les doublons, excluez ces "
+            "adresses des destinataires et groupes ci-dessus."
+        ),
+        "email_base_url": "URL du tableau de bord d’entretien (facultatif)",
+        "email_base_url_desc": (
+            "Indiquez l’URL complète du tableau de bord d’entretien de votre aquarium pour "
+            "inclure un lien direct dans l’e-mail. Utilisez une adresse accessible depuis votre "
+            "appareil de messagerie. Laissez vide pour ne pas inclure de lien."
+        ),
+        "email_eyebrow": "Entretien de l’aquarium récifal",
+        "email_title": "Entretien requis",
+        "email_tasks_label": "Tâches à effectuer",
+        "email_due_overdue": "À faire aujourd’hui : {due_today}, en retard : {overdue}",
+        "email_intro": (
+            "Effectuez chaque tâche, puis appuyez sur le bouton correspondant dans "
+            "Home Assistant pour réinitialiser le minuteur."
+        ),
+        "email_status_due": "À faire aujourd’hui",
+        "email_status_overdue": "Jours de retard : {days}",
+        "email_open_task": "Ouvrir le tableau de bord d’entretien",
+        "email_report_date": "Date du rapport",
+        "email_routine_title": "Étapes",
+        "email_step_due": "À FAIRE",
+        "email_step_due_desc": "Une tâche est à faire ou en retard",
+        "email_step_complete": "EFFECTUER",
+        "email_step_complete_desc": "Effectuez l’entretien",
+        "email_step_reset": "RÉINITIALISER",
+        "email_step_reset_desc": "Appuyez sur le bouton de la tâche dans Home Assistant",
     },
     "de": {
         "name": "Riff-Wartungsüberwachung",
         "description": (
-            "Benachrichtigt Sie über **überfällige Wartungen** in allen "
-            "Integrationen des ReefTech-Ökosystems und über **nicht mehr "
-            "erreichbare Geräte**.\\n\\n"
-            "Die Wartungserkennung braucht keine Konfiguration: sie findet die "
-            "Aufgaben über das `reef_role`-Attribut, also sind "
-            "ha-reefbeat-component, ha-aquamedic-component und "
-            "ha-reef-maintenance-component abgedeckt, ebenso jede künftige "
-            "Integration mit demselben Vertrag.\\n\\n"
-            "Die Erreichbarkeit stützt sich auf die unten gewählte Geräteliste. "
-            "Home Assistant blendet die Attribute einer nicht verfügbaren "
-            "Entität aus, diese Prüfung kann Geräte daher nicht selbst finden."
+            "Erhalten Sie Benachrichtigungen, wenn Wartungsaufgaben am Aquarium fällig oder überfällig sind oder überwachte Geräte nicht mehr erreichbar sind.\n\n"
+            "Wartungsaufgaben werden in kompatiblen ReefTech-Integrationen automatisch erkannt. Eine manuelle Auswahl der Aufgaben ist nicht erforderlich.\n\n"
+            "Wählen Sie unten Ihre Benachrichtigungseinstellungen, den Erinnerungszeitplan und die zu überwachenden Geräte."
         ),
         "notify_section": "Benachrichtigungsziele",
         "notify_channel": "Android-Kanal (optional)",
         "notify_channel_desc": (
-            "In `data.channel` übergebener Kanalname, um diese "
-            "Benachrichtigungen zu gruppieren und ihnen eigenen Ton oder "
-            "eigene Priorität zu geben. Leer lassen für den Standardkanal. iOS "
-            "ignoriert dieses Feld."
+            "Gruppieren Sie Android-Benachrichtigungen in einem benannten Kanal, um Ton und "
+            "Priorität am Gerät anzupassen. Leer lassen für den Standardkanal. Diese Einstellung "
+            "hat keinen Einfluss auf iOS."
         ),
-        "maintenance_section": "Überfällige Wartung",
-        "notify_maintenance": "Aktivieren",
+        "maintenance_section": "Wartungserinnerungen",
+        "notify_maintenance": "Wartungserinnerungen aktivieren",
         "notify_maintenance_desc": (
-            "Überwacht jede Schaltfläche mit einer `reef_role`, die mit "
-            "`maint_` beginnt, und meldet, wenn ihr `days_left` null "
-            "erreicht oder negativ wird."
+            "Benachrichtigt Sie automatisch, wenn Wartungsaufgaben fällig oder überfällig sind."
         ),
-        "respect_switch": "Die Benachrichtigungsschalter je Aufgabe beachten",
+        "respect_switch": "Benachrichtigungseinstellungen einzelner Aufgaben beachten",
         "respect_switch_desc": (
-            "Wenn aktiviert, wird eine Aufgabe, deren Schalter "
-            "«(Benachrichtigungen)» aus ist, auch bei Überfälligkeit "
-            "übersprungen. Aktiviert lassen, außer Sie wollen die Meldung "
-            "unabhängig von den Schaltern."
+            "Wartungsaufgaben überspringen, deren individuelle Benachrichtigungen deaktiviert "
+            "sind."
         ),
         "reminder_hours": "Erinnerungsintervall (Stunden)",
         "reminder_hours_desc": (
-            "Wie oft eine Wartungsmeldung erneut gesendet wird, solange die "
-            "Aufgabe überfällig bleibt. 1 für stündlich, 24 für einmal am "
-            "Tag. Meldungen nicht erreichbarer Geräte werden nur einmal "
-            "gesendet."
+            "Legt fest, wie oft Wartungserinnerungen wiederholt werden. Wählen Sie 24 Stunden für "
+            "eine tägliche Erinnerung."
         ),
         "unreachable_section": "Nicht erreichbare Geräte",
-        "notify_unavailable": "Aktivieren",
+        "notify_unavailable": "Benachrichtigungen bei Geräteausfällen aktivieren",
+        "notify_unavailable_desc": (
+            "Erhalten Sie eine mobile Benachrichtigung, wenn ein überwachtes Gerät nicht "
+            "erreichbar ist."
+        ),
         "watched_devices": "Zu überwachende Geräte",
         "watched_devices_desc": (
-            "Ein Gerät gilt als nicht erreichbar, wenn alle seine Entitäten "
-            "nicht verfügbar sind. Die Liste ist ausdrücklich, weil eine nicht "
-            "verfügbare Entität das `reef_role`-Attribut nicht mehr zeigt, über "
-            "das sie sonst gefunden würde. Leer lassen, um die Prüfung zu "
+            "Ein Gerät gilt als nicht erreichbar, wenn alle seine Entitäten nicht verfügbar sind. "
+            "Wählen Sie die zu überwachenden Geräte. Leer lassen, um die Überwachung zu "
             "deaktivieren."
         ),
         "msg_overdue": "Wartung {days} Tage überfällig: {task}",
@@ -363,56 +516,85 @@ STRINGS: dict[str, dict[str, str]] = {
             "Minuten. Bei einer Startzeit von 6:02 Uhr wird die Erinnerung um 6:05 Uhr "
             "gesendet."
         ),
+        "notify_email": "E-Mail-Benachrichtigungen",
+        "notify_email_desc": (
+            "Zu jeder geplanten Erinnerung eine E-Mail mit allen fälligen oder überfälligen "
+            "Wartungsaufgaben senden."
+        ),
+        "email_entity": "E-Mail-Empfänger",
+        "email_entity_desc": (
+            "Wählen Sie einen oder mehrere SMTP-Empfänger für formatierte E-Mails "
+            "aus. Erfordert Home Assistant 2026.8 oder neuer. Leer lassen, um diese "
+            "E-Mails zu deaktivieren. Um doppelte Nachrichten zu vermeiden, lassen "
+            "Sie diese Adressen bei den Empfängern und Gruppen oben weg."
+        ),
+        "email_base_url": "URL des Wartungsdashboards (optional)",
+        "email_base_url_desc": (
+            "Geben Sie die vollständige URL Ihres Aquarium-Wartungsdashboards ein, um einen "
+            "direkten Link in die E-Mail aufzunehmen. Verwenden Sie eine vom E-Mail-Gerät "
+            "erreichbare Adresse. Leer lassen für keinen Link."
+        ),
+        "email_eyebrow": "Riffaquariumpflege",
+        "email_title": "Fällige Wartungsaufgaben",
+        "email_tasks_label": "Zu erledigende Aufgaben",
+        "email_due_overdue": "{due_today} heute fällig, {overdue} überfällig",
+        "email_intro": (
+            "Erledigen Sie jede Aufgabe und drücken Sie anschließend die zugehörige "
+            "Schaltfläche in Home Assistant, um den Timer zurückzusetzen."
+        ),
+        "email_status_due": "Heute fällig",
+        "email_status_overdue": "Überfällig (Tage): {days}",
+        "email_open_task": "Wartungsdashboard öffnen",
+        "email_report_date": "Berichtsdatum",
+        "email_routine_title": "Ablauf",
+        "email_step_due": "FÄLLIG",
+        "email_step_due_desc": "Eine Aufgabe ist fällig oder überfällig",
+        "email_step_complete": "ERLEDIGEN",
+        "email_step_complete_desc": "Führen Sie die Wartung durch",
+        "email_step_reset": "ZURÜCKSETZEN",
+        "email_step_reset_desc": "Drücken Sie die Aufgabenschaltfläche in Home Assistant",
     },
     "es": {
         "name": "Vigilancia de mantenimiento del arrecife",
         "description": (
-            "Le avisa de los **mantenimientos vencidos** en cualquier "
-            "integración del ecosistema ReefTech, y de los **dispositivos que "
-            "han dejado de responder**.\\n\\n"
-            "La detección de mantenimientos no necesita configuración: "
-            "encuentra las tareas por el atributo `reef_role`, así que "
-            "ha-reefbeat-component, ha-aquamedic-component y "
-            "ha-reef-maintenance-component quedan cubiertos, y también "
-            "cualquier integración futura que publique el mismo contrato.\\n\\n"
-            "La disponibilidad se apoya en la lista de dispositivos que elija "
-            "más abajo. Home Assistant oculta los atributos de una entidad no "
-            "disponible, así que esta comprobación no puede descubrirlos sola."
+            "Recibe notificaciones cuando las tareas de mantenimiento del acuario estén pendientes o atrasadas, o cuando los dispositivos supervisados dejen de estar accesibles.\n\n"
+            "Las tareas de mantenimiento se detectan automáticamente en las integraciones ReefTech compatibles. No es necesario seleccionar las tareas manualmente.\n\n"
+            "Elige tus preferencias de notificación, el horario de recordatorios y los dispositivos que quieras supervisar."
         ),
         "notify_section": "Destinatarios de las notificaciones",
         "notify_channel": "Canal de Android (opcional)",
         "notify_channel_desc": (
-            "Nombre de canal pasado en `data.channel`, para agrupar estas "
-            "notificaciones y darles su propio sonido o prioridad. Déjelo vacío "
-            "para el canal por defecto. iOS ignora este campo."
+            "Agrupa las notificaciones de Android en un canal con nombre para personalizar su "
+            "sonido y prioridad en el dispositivo. Déjalo vacío para usar el canal "
+            "predeterminado. No afecta a iOS."
         ),
-        "maintenance_section": "Mantenimiento vencido",
-        "notify_maintenance": "Activar",
+        "maintenance_section": "Recordatorios de mantenimiento",
+        "notify_maintenance": "Activar recordatorios de mantenimiento",
         "notify_maintenance_desc": (
-            "Vigila cada botón con un `reef_role` que empiece por `maint_`, y "
-            "avisa cuando su `days_left` llega a cero o se vuelve negativo."
+            "Te avisa automáticamente cuando las tareas de mantenimiento estén pendientes o "
+            "atrasadas."
         ),
-        "respect_switch": "Respetar los interruptores de notificación por tarea",
+        "respect_switch": "Respetar los ajustes de notificación de cada tarea",
         "respect_switch_desc": (
-            "Si está activado, una tarea cuyo interruptor «(notificaciones)» "
-            "esté apagado se omite aunque esté vencida. Déjelo activado salvo "
-            "que quiera el aviso pase lo que pase."
+            "Omite las tareas de mantenimiento cuyas notificaciones individuales estén "
+            "desactivadas."
         ),
         "reminder_hours": "Intervalo de recordatorio (horas)",
         "reminder_hours_desc": (
-            "Frecuencia de reenvío de una alerta de mantenimiento mientras la "
-            "tarea siga vencida. 1 para cada hora, 24 para una vez al día. "
-            "Las alertas de dispositivos no disponibles se envían una sola vez."
+            "Frecuencia con la que se repiten los recordatorios de mantenimiento. Selecciona 24 "
+            "horas para un recordatorio diario."
         ),
         "unreachable_section": "Dispositivos no disponibles",
-        "notify_unavailable": "Activar",
-        "watched_devices": "Dispositivos a vigilar",
+        "notify_unavailable": "Activar notificaciones de dispositivos inaccesibles",
+        "notify_unavailable_desc": (
+            "Recibe una notificación móvil cuando un dispositivo supervisado deje de estar "
+            "accesible."
+        ),
+        "watched_devices": "Dispositivos que supervisar",
         "watched_devices_desc": (
-            "Un dispositivo se señala como no disponible cuando todas sus "
-            "entidades lo están. La lista es explícita porque una entidad no "
-            "disponible ya no expone el atributo `reef_role` que habría "
-            "permitido encontrarla. Déjela vacía para desactivar la "
-            "comprobación."
+            "Un dispositivo se considera inaccesible cuando todas sus entidades están no "
+            "disponibles. Selecciona los dispositivos que quieras supervisar. Déjalo vacío para "
+            "desactivar la supervisión."
         ),
         "msg_overdue": "Mantenimiento vencido hace {days} días: {task}",
         "msg_due_today": "Mantenimiento pendiente hoy: {task}",
@@ -424,59 +606,84 @@ STRINGS: dict[str, dict[str, str]] = {
             "realizan cada cinco minutos. Si eliges las 6:02, el recordatorio se enviará a "
             "las 6:05."
         ),
+        "notify_email": "Notificaciones por correo electrónico",
+        "notify_email_desc": (
+            "Envía un resumen de todas las tareas de mantenimiento pendientes o atrasadas por "
+            "correo electrónico en cada recordatorio programado."
+        ),
+        "email_entity": "Destinatarios del correo electrónico",
+        "email_entity_desc": (
+            "Selecciona uno o varios destinatarios SMTP para los correos con formato. "
+            "Requiere Home Assistant 2026.8 o posterior. Deja el campo vacío para "
+            "desactivar estos correos. Para evitar duplicados, no incluyas estas "
+            "direcciones en los destinatarios o grupos de arriba."
+        ),
+        "email_base_url": "URL del panel de mantenimiento (opcional)",
+        "email_base_url_desc": (
+            "Introduce la URL completa del panel de mantenimiento de tu acuario para incluir un "
+            "enlace directo en el correo. Usa una dirección accesible desde el dispositivo con el "
+            "que lees el correo. Déjalo vacío para omitir el enlace."
+        ),
+        "email_eyebrow": "Mantenimiento del acuario de arrecife",
+        "email_title": "Mantenimiento pendiente",
+        "email_tasks_label": "Tareas por realizar",
+        "email_due_overdue": "Para hoy: {due_today}, con retraso: {overdue}",
+        "email_intro": (
+            "Complete cada tarea y, a continuación, pulse el botón correspondiente en"
+            " Home Assistant para reiniciar el temporizador."
+        ),
+        "email_status_due": "Para hoy",
+        "email_status_overdue": "Días de retraso: {days}",
+        "email_open_task": "Abrir panel de mantenimiento",
+        "email_report_date": "Fecha del informe",
+        "email_routine_title": "Pasos",
+        "email_step_due": "PENDIENTE",
+        "email_step_due_desc": "Una tarea está pendiente o atrasada",
+        "email_step_complete": "COMPLETAR",
+        "email_step_complete_desc": "Realice el mantenimiento",
+        "email_step_reset": "REINICIAR",
+        "email_step_reset_desc": "Pulse el botón de la tarea en Home Assistant",
     },
     "it": {
         "name": "Sorveglianza manutenzione barriera",
         "description": (
-            "Vi avvisa delle **manutenzioni scadute** su qualunque integrazione "
-            "dell'ecosistema ReefTech e dei **dispositivi diventati "
-            "irraggiungibili**.\\n\\n"
-            "Il rilevamento delle manutenzioni non richiede configurazione: "
-            "trova le attività tramite l'attributo `reef_role`, quindi "
-            "ha-reefbeat-component, ha-aquamedic-component e "
-            "ha-reef-maintenance-component sono coperti, così come ogni futura "
-            "integrazione che pubblichi lo stesso contratto.\\n\\n"
-            "La raggiungibilità si basa sull'elenco di dispositivi che "
-            "scegliete qui sotto. Home Assistant nasconde gli attributi di "
-            "un'entità non disponibile, quindi questo controllo non può "
-            "scoprirli da solo."
+            "Ricevi notifiche quando le attività di manutenzione dell’acquario sono in scadenza o in ritardo, oppure quando i dispositivi monitorati diventano irraggiungibili.\n\n"
+            "Le attività di manutenzione vengono rilevate automaticamente nelle integrazioni ReefTech compatibili. Non è necessario selezionare manualmente le attività.\n\n"
+            "Scegli di seguito le preferenze di notifica, la programmazione dei promemoria e i dispositivi da monitorare."
         ),
         "notify_section": "Destinatari delle notifiche",
         "notify_channel": "Canale Android (facoltativo)",
         "notify_channel_desc": (
-            "Nome del canale passato in `data.channel`, per raggruppare queste "
-            "notifiche e dare loro suono o priorità propri. Lasciate vuoto per "
-            "il canale predefinito. iOS ignora questo campo."
+            "Raggruppa le notifiche Android in un canale con nome per personalizzare suono e "
+            "priorità sul dispositivo. Lascia vuoto per il canale predefinito. Non influisce su "
+            "iOS."
         ),
-        "maintenance_section": "Manutenzione scaduta",
-        "notify_maintenance": "Attiva",
+        "maintenance_section": "Promemoria di manutenzione",
+        "notify_maintenance": "Attiva i promemoria di manutenzione",
         "notify_maintenance_desc": (
-            "Sorveglia ogni pulsante con un `reef_role` che inizia per "
-            "`maint_`, e avvisa quando il suo `days_left` raggiunge zero o "
-            "diventa negativo."
+            "Ti avvisa automaticamente quando le attività di manutenzione sono in scadenza o in "
+            "ritardo."
         ),
-        "respect_switch": "Rispetta gli interruttori di notifica per attività",
+        "respect_switch": "Rispetta le impostazioni di notifica delle singole attività",
         "respect_switch_desc": (
-            "Se attivo, un'attività il cui interruttore «(notifiche)» è spento "
-            "viene saltata anche se scaduta. Lasciate attivo, a meno che non "
-            "vogliate l'avviso a prescindere dagli interruttori."
+            "Ignora le attività di manutenzione per cui le notifiche individuali sono "
+            "disattivate."
         ),
         "reminder_hours": "Intervallo di promemoria (ore)",
         "reminder_hours_desc": (
-            "Frequenza di reinvio di una notifica di manutenzione finché "
-            "l'attività resta scaduta. 1 per ogni ora, 24 per una volta al "
-            "giorno. Le notifiche di dispositivi irraggiungibili vengono "
-            "inviate una sola volta."
+            "Frequenza di ripetizione dei promemoria di manutenzione. Imposta 24 ore per un "
+            "promemoria al giorno."
         ),
         "unreachable_section": "Dispositivi irraggiungibili",
-        "notify_unavailable": "Attiva",
-        "watched_devices": "Dispositivi da sorvegliare",
+        "notify_unavailable": "Attiva le notifiche dei dispositivi irraggiungibili",
+        "notify_unavailable_desc": (
+            "Ricevi una notifica mobile quando un dispositivo monitorato diventa irraggiungibile."
+        ),
+        "watched_devices": "Dispositivi da monitorare",
         "watched_devices_desc": (
-            "Un dispositivo è segnalato irraggiungibile quando tutte le sue "
-            "entità sono non disponibili. L'elenco è esplicito perché "
-            "un'entità non disponibile non espone più l'attributo `reef_role` "
-            "che avrebbe permesso di trovarla. Lasciate vuoto per disattivare "
-            "il controllo."
+            "Un dispositivo è considerato irraggiungibile quando tutte le sue entità non sono "
+            "disponibili. Seleziona i dispositivi da monitorare. Lascia vuoto per disattivare il "
+            "monitoraggio."
         ),
         "msg_overdue": "Manutenzione scaduta da {days} giorni: {task}",
         "msg_due_today": "Manutenzione da fare oggi: {task}",
@@ -487,58 +694,79 @@ STRINGS: dict[str, dict[str, str]] = {
             "Ora del primo promemoria di manutenzione della giornata. Il controllo avviene "
             "ogni cinque minuti. Se scegli le 6:02, il promemoria verrà inviato alle 6:05."
         ),
+        "notify_email": "Notifiche via e-mail",
+        "notify_email_desc": (
+            "Invia via e-mail un riepilogo di tutte le attività di manutenzione in scadenza o in "
+            "ritardo a ogni promemoria programmato."
+        ),
+        "email_entity": "Destinatari e-mail",
+        "email_entity_desc": (
+            "Seleziona uno o più destinatari SMTP per le email formattate. Richiede "
+            "Home Assistant 2026.8 o successivo. Lascia vuoto per disattivare queste "
+            "email. Per evitare duplicati, escludi questi indirizzi dai destinatari e "
+            "dai gruppi indicati sopra."
+        ),
+        "email_base_url": "URL del pannello di manutenzione (facoltativo)",
+        "email_base_url_desc": (
+            "Inserisci l’URL completo del pannello di manutenzione dell’acquario per includere un "
+            "collegamento diretto nell’e-mail. Usa un indirizzo accessibile dal dispositivo con "
+            "cui leggi le e-mail. Lascia vuoto per omettere il collegamento."
+        ),
+        "email_eyebrow": "Manutenzione dell’acquario di barriera",
+        "email_title": "Manutenzione da eseguire",
+        "email_tasks_label": "Attività da completare",
+        "email_due_overdue": "In scadenza oggi: {due_today}, in ritardo: {overdue}",
+        "email_intro": (
+            "Completate ogni attività, quindi premete il pulsante corrispondente in "
+            "Home Assistant per reimpostare il timer."
+        ),
+        "email_status_due": "In scadenza oggi",
+        "email_status_overdue": "Giorni di ritardo: {days}",
+        "email_open_task": "Apri il pannello di manutenzione",
+        "email_report_date": "Data del rapporto",
+        "email_routine_title": "Passaggi",
+        "email_step_due": "DA FARE",
+        "email_step_due_desc": "Un’attività è in scadenza o in ritardo",
+        "email_step_complete": "COMPLETARE",
+        "email_step_complete_desc": "Eseguite la manutenzione",
+        "email_step_reset": "REIMPOSTARE",
+        "email_step_reset_desc": "Premete il pulsante dell’attività in Home Assistant",
     },
     "nl": {
         "name": "Rif-onderhoudsbewaking",
         "description": (
-            "Waarschuwt u voor **achterstallig onderhoud** in elke integratie "
-            "van het ReefTech-ecosysteem, en voor **apparaten die onbereikbaar "
-            "zijn geworden**.\\n\\n"
-            "De onderhoudsdetectie vergt geen configuratie: ze vindt de taken "
-            "via het `reef_role`-attribuut, dus ha-reefbeat-component, "
-            "ha-aquamedic-component en ha-reef-maintenance-component zijn "
-            "gedekt, net als elke toekomstige integratie met hetzelfde "
-            "contract.\\n\\n"
-            "De bereikbaarheid werkt met de apparatenlijst die u hieronder "
-            "kiest. Home Assistant verbergt de attributen van een niet-"
-            "beschikbare entiteit, dus deze controle kan apparaten niet zelf "
-            "ontdekken."
+            "Ontvang meldingen wanneer aquariumonderhoudstaken aan de beurt of achterstallig zijn, of wanneer bewaakte apparaten onbereikbaar worden.\n\n"
+            "Onderhoudstaken worden automatisch gevonden in compatibele ReefTech-integraties. Handmatige selectie van taken is niet nodig.\n\n"
+            "Kies hieronder je meldingsvoorkeuren, herinneringsschema en de apparaten die je wilt bewaken."
         ),
         "notify_section": "Ontvangers van meldingen",
         "notify_channel": "Android-kanaal (optioneel)",
         "notify_channel_desc": (
-            "Kanaalnaam die in `data.channel` wordt meegegeven, om deze "
-            "meldingen te groeperen en een eigen geluid of prioriteit te geven. "
-            "Laat leeg voor het standaardkanaal. iOS negeert dit veld."
+            "Groepeer Android-meldingen in een kanaal met een naam om geluid en prioriteit op het "
+            "apparaat aan te passen. Laat leeg voor het standaardkanaal. Deze instelling heeft "
+            "geen invloed op iOS."
         ),
-        "maintenance_section": "Achterstallig onderhoud",
-        "notify_maintenance": "Inschakelen",
+        "maintenance_section": "Onderhoudsherinneringen",
+        "notify_maintenance": "Onderhoudsherinneringen inschakelen",
         "notify_maintenance_desc": (
-            "Bewaakt elke knop met een `reef_role` die met `maint_` begint, en "
-            "waarschuwt zodra de `days_left` nul bereikt of negatief wordt."
+            "Ontvang automatisch meldingen wanneer onderhoudstaken aan de beurt of achterstallig "
+            "zijn."
         ),
-        "respect_switch": "Respecteer de meldingsschakelaars per taak",
-        "respect_switch_desc": (
-            "Indien ingeschakeld wordt een taak waarvan de schakelaar "
-            "«(meldingen)» uit staat overgeslagen, ook bij achterstand. Laat "
-            "aan staan, tenzij u de melding hoe dan ook wilt."
-        ),
+        "respect_switch": "Meldingsinstellingen per taak respecteren",
+        "respect_switch_desc": "Sla onderhoudstaken over waarvan de individuele meldingen zijn uitgeschakeld.",
         "reminder_hours": "Herinneringsinterval (uren)",
         "reminder_hours_desc": (
-            "Hoe vaak een onderhoudsmelding opnieuw wordt verstuurd zolang de "
-            "taak achterstallig blijft. 1 voor elk uur, 24 voor eenmaal per "
-            "dag. Meldingen van onbereikbare apparaten worden slechts één keer "
-            "verzonden."
+            "Hoe vaak onderhoudsherinneringen worden herhaald. Kies 24 uur voor één herinnering "
+            "per dag."
         ),
         "unreachable_section": "Onbereikbare apparaten",
-        "notify_unavailable": "Inschakelen",
+        "notify_unavailable": "Meldingen over onbereikbare apparaten inschakelen",
+        "notify_unavailable_desc": "Ontvang een mobiele melding wanneer een bewaakt apparaat onbereikbaar wordt.",
         "watched_devices": "Te bewaken apparaten",
         "watched_devices_desc": (
-            "Een apparaat geldt als onbereikbaar wanneer al zijn entiteiten "
-            "niet beschikbaar zijn. De lijst is expliciet omdat een niet-"
-            "beschikbare entiteit het `reef_role`-attribuut niet meer toont "
-            "waarmee ze anders gevonden zou worden. Laat leeg om de controle "
-            "uit te zetten."
+            "Een apparaat wordt als onbereikbaar gemeld wanneer al zijn entiteiten niet "
+            "beschikbaar zijn. Selecteer de te bewaken apparaten. Laat leeg om bewaking uit te "
+            "schakelen."
         ),
         "msg_overdue": "Onderhoud {days} dagen achterstallig: {task}",
         "msg_due_today": "Onderhoud vandaag gepland: {task}",
@@ -549,56 +777,78 @@ STRINGS: dict[str, dict[str, str]] = {
             "Tijd van de eerste onderhoudsherinnering van de dag. Er wordt elke vijf minuten "
             "gecontroleerd. Kies je 6:02 uur, dan wordt de herinnering om 6:05 uur verzonden."
         ),
+        "notify_email": "E-mailmeldingen",
+        "notify_email_desc": (
+            "Stuur bij elke geplande herinnering een e-mail met alle onderhoudstaken die aan de "
+            "beurt of achterstallig zijn."
+        ),
+        "email_entity": "E-mailontvangers",
+        "email_entity_desc": (
+            "Kies een of meer SMTP-ontvangers voor opgemaakte e-mails. Vereist Home "
+            "Assistant 2026.8 of hoger. Laat leeg om deze e-mails uit te schakelen. "
+            "Neem deze adressen niet op bij de ontvangers of groepen hierboven om "
+            "dubbele berichten te voorkomen."
+        ),
+        "email_base_url": "URL van het onderhoudsdashboard (optioneel)",
+        "email_base_url_desc": (
+            "Voer de volledige URL van je aquariumonderhoudsdashboard in om een directe link in "
+            "de e-mail op te nemen. Gebruik een adres dat bereikbaar is vanaf je e-mailapparaat. "
+            "Laat leeg voor geen link."
+        ),
+        "email_eyebrow": "Rifaquariumonderhoud",
+        "email_title": "Onderhoud vereist",
+        "email_tasks_label": "Uit te voeren taken",
+        "email_due_overdue": "Vandaag te doen: {due_today}, achterstallig: {overdue}",
+        "email_intro": (
+            "Voer elke taak uit en druk vervolgens op de bijbehorende knop in Home "
+            "Assistant om de timer opnieuw in te stellen."
+        ),
+        "email_status_due": "Vandaag te doen",
+        "email_status_overdue": "Dagen te laat: {days}",
+        "email_open_task": "Onderhoudsdashboard openen",
+        "email_report_date": "Rapportdatum",
+        "email_routine_title": "Stappen",
+        "email_step_due": "TE DOEN",
+        "email_step_due_desc": "Een taak is aan de beurt of achterstallig",
+        "email_step_complete": "UITVOEREN",
+        "email_step_complete_desc": "Voer het onderhoud uit",
+        "email_step_reset": "RESETTEN",
+        "email_step_reset_desc": "Druk op de knop van de taak in Home Assistant",
     },
     "pl": {
         "name": "Monitor konserwacji rafy",
         "description": (
-            "Powiadamia o **zaległych konserwacjach** w każdej integracji "
-            "ekosystemu ReefTech oraz o **urządzeniach, które przestały "
-            "odpowiadać**.\\n\\n"
-            "Wykrywanie konserwacji nie wymaga konfiguracji: znajduje zadania "
-            "przez atrybut `reef_role`, więc ha-reefbeat-component, "
-            "ha-aquamedic-component i ha-reef-maintenance-component są objęte, "
-            "podobnie jak każda przyszła integracja publikująca ten sam "
-            "kontrakt.\\n\\n"
-            "Dostępność opiera się na liście urządzeń wybranej poniżej. Home "
-            "Assistant ukrywa atrybuty niedostępnej encji, więc ta kontrola nie "
-            "potrafi sama ich odnaleźć."
+            "Otrzymuj powiadomienia, gdy zadania konserwacyjne akwarium są do wykonania lub zaległe albo gdy monitorowane urządzenia stają się niedostępne.\n\n"
+            "Zadania konserwacyjne są wykrywane automatycznie w zgodnych integracjach ReefTech. Nie trzeba wybierać zadań ręcznie.\n\n"
+            "Wybierz poniżej preferencje powiadomień, harmonogram przypomnień i urządzenia do monitorowania."
         ),
         "notify_section": "Odbiorcy powiadomień",
         "notify_channel": "Kanał Androida (opcjonalnie)",
         "notify_channel_desc": (
-            "Nazwa kanału przekazywana w `data.channel`, aby zgrupować te "
-            "powiadomienia i nadać im własny dźwięk lub priorytet. Zostaw puste "
-            "dla kanału domyślnego. iOS ignoruje to pole."
+            "Grupuj powiadomienia Androida w nazwanym kanale, aby dostosować dźwięk i priorytet "
+            "na urządzeniu. Pozostaw puste, aby użyć kanału domyślnego. Nie wpływa na iOS."
         ),
-        "maintenance_section": "Zaległa konserwacja",
-        "notify_maintenance": "Włącz",
+        "maintenance_section": "Przypomnienia o konserwacji",
+        "notify_maintenance": "Włącz przypomnienia o konserwacji",
         "notify_maintenance_desc": (
-            "Obserwuje każdy przycisk z `reef_role` zaczynającym się od "
-            "`maint_` i alarmuje, gdy jego `days_left` osiąga zero lub staje "
-            "się ujemny."
+            "Automatycznie powiadamia o zadaniach konserwacyjnych do wykonania lub zaległych."
         ),
-        "respect_switch": "Uwzględniaj przełączniki powiadomień poszczególnych zadań",
-        "respect_switch_desc": (
-            "Gdy włączone, zadanie z wyłączonym przełącznikiem «(powiadomienia)» "
-            "jest pomijane nawet gdy zalega. Zostaw włączone, chyba że chcesz "
-            "alert niezależnie od przełączników."
-        ),
+        "respect_switch": "Uwzględniaj ustawienia powiadomień poszczególnych zadań",
+        "respect_switch_desc": "Pomijaj zadania konserwacyjne, dla których wyłączono indywidualne powiadomienia.",
         "reminder_hours": "Interwał przypomnienia (godziny)",
         "reminder_hours_desc": (
-            "Jak często powtarzany jest alert konserwacji, dopóki zadanie "
-            "pozostaje zaległe. 1 co godzinę, 24 raz dziennie. Alerty "
-            "niedostępnych urządzeń są wysyłane tylko raz."
+            "Częstotliwość powtarzania przypomnień o konserwacji. Ustaw 24 godziny, aby "
+            "otrzymywać jedno przypomnienie dziennie."
         ),
         "unreachable_section": "Niedostępne urządzenia",
-        "notify_unavailable": "Włącz",
-        "watched_devices": "Urządzenia do obserwacji",
+        "notify_unavailable": "Włącz powiadomienia o niedostępnych urządzeniach",
+        "notify_unavailable_desc": (
+            "Otrzymuj powiadomienie mobilne, gdy monitorowane urządzenie staje się niedostępne."
+        ),
+        "watched_devices": "Urządzenia do monitorowania",
         "watched_devices_desc": (
-            "Urządzenie jest zgłaszane jako niedostępne, gdy wszystkie jego "
-            "encje są niedostępne. Lista jest jawna, ponieważ niedostępna encja "
-            "nie udostępnia już atrybutu `reef_role`, po którym można by ją "
-            "odnaleźć. Zostaw pustą, aby wyłączyć tę kontrolę."
+            "Urządzenie jest zgłaszane jako niedostępne, gdy wszystkie jego encje są niedostępne. "
+            "Wybierz urządzenia do monitorowania. Pozostaw puste, aby wyłączyć monitorowanie."
         ),
         "msg_overdue": "Konserwacja zaległa o {days} dni: {task}",
         "msg_due_today": "Konserwacja do wykonania dzisiaj: {task}",
@@ -609,57 +859,82 @@ STRINGS: dict[str, dict[str, str]] = {
             "Godzina pierwszego przypomnienia o konserwacji w danym dniu. Sprawdzanie odbywa "
             "się co pięć minut. Jeśli wybierzesz 6:02, przypomnienie zostanie wysłane o 6:05."
         ),
+        "notify_email": "Powiadomienia e-mail",
+        "notify_email_desc": (
+            "Wysyłaj e-mailem podsumowanie wszystkich zadań konserwacyjnych do wykonania lub "
+            "zaległych przy każdym zaplanowanym przypomnieniu."
+        ),
+        "email_entity": "Odbiorcy e-mail",
+        "email_entity_desc": (
+            "Wybierz jednego lub kilku odbiorców SMTP dla sformatowanych e-maili. "
+            "Wymagany jest Home Assistant 2026.8 lub nowszy. Pozostaw puste, aby "
+            "wyłączyć te e-maile. Aby uniknąć duplikatów, pomiń te adresy wśród "
+            "odbiorców i grup powyżej."
+        ),
+        "email_base_url": "URL panelu konserwacji (opcjonalnie)",
+        "email_base_url_desc": (
+            "Wprowadź pełny adres URL panelu konserwacji akwarium, aby dodać bezpośredni link w "
+            "e-mailu. Użyj adresu dostępnego z urządzenia, na którym czytasz pocztę. Pozostaw "
+            "puste, aby pominąć link."
+        ),
+        "email_eyebrow": "Pielęgnacja akwarium rafowego",
+        "email_title": "Wymagana konserwacja",
+        "email_tasks_label": "Zadania do wykonania",
+        "email_due_overdue": "Na dziś: {due_today}, zaległe: {overdue}",
+        "email_intro": (
+            "Po wykonaniu każdego zadania naciśnij odpowiedni przycisk w Home "
+            "Assistant, aby zresetować licznik czasu."
+        ),
+        "email_status_due": "Do wykonania dziś",
+        "email_status_overdue": "Dni opóźnienia: {days}",
+        "email_open_task": "Otwórz panel konserwacji",
+        "email_report_date": "Data raportu",
+        "email_routine_title": "Kroki",
+        "email_step_due": "DO ZROBIENIA",
+        "email_step_due_desc": "Zadanie jest na dziś lub zaległe",
+        "email_step_complete": "WYKONAĆ",
+        "email_step_complete_desc": "Wykonaj konserwację",
+        "email_step_reset": "ZRESETOWAĆ",
+        "email_step_reset_desc": "Naciśnij przycisk zadania w Home Assistant",
     },
     "pt": {
         "name": "Vigilância de manutenção do recife",
         "description": (
-            "Avisa-o das **manutenções em atraso** em qualquer integração do "
-            "ecossistema ReefTech, e dos **aparelhos que ficaram "
-            "inacessíveis**.\\n\\n"
-            "A deteção de manutenções não precisa de configuração: encontra as "
-            "tarefas pelo atributo `reef_role`, por isso "
-            "ha-reefbeat-component, ha-aquamedic-component e "
-            "ha-reef-maintenance-component ficam cobertos, tal como qualquer "
-            "integração futura que publique o mesmo contrato.\\n\\n"
-            "A acessibilidade assenta na lista de aparelhos que escolher "
-            "abaixo. O Home Assistant esconde os atributos de uma entidade "
-            "indisponível, pelo que esta verificação não os consegue descobrir "
-            "sozinha."
+            "Receba notificações quando as tarefas de manutenção do aquário estiverem pendentes ou atrasadas, ou quando os dispositivos monitorizados ficarem inacessíveis.\n\n"
+            "As tarefas de manutenção são detetadas automaticamente nas integrações ReefTech compatíveis. Não é necessário selecionar as tarefas manualmente.\n\n"
+            "Escolha abaixo as preferências de notificação, o horário dos lembretes e os dispositivos que pretende monitorizar."
         ),
         "notify_section": "Destinatários das notificações",
         "notify_channel": "Canal Android (opcional)",
         "notify_channel_desc": (
-            "Nome do canal passado em `data.channel`, para agrupar estas "
-            "notificações e dar-lhes som ou prioridade próprios. Deixe vazio "
-            "para o canal predefinido. O iOS ignora este campo."
+            "Agrupe as notificações Android num canal com nome para personalizar o som e a "
+            "prioridade no dispositivo. Deixe em branco para usar o canal predefinido. Não afeta "
+            "o iOS."
         ),
-        "maintenance_section": "Manutenção em atraso",
-        "notify_maintenance": "Ativar",
+        "maintenance_section": "Lembretes de manutenção",
+        "notify_maintenance": "Ativar lembretes de manutenção",
         "notify_maintenance_desc": (
-            "Vigia cada botão com um `reef_role` começado por `maint_`, e avisa "
-            "quando o seu `days_left` chega a zero ou fica negativo."
+            "Avisa automaticamente quando as tarefas de manutenção estão pendentes ou atrasadas."
         ),
-        "respect_switch": "Respeitar os interruptores de notificação por tarefa",
+        "respect_switch": "Respeitar as definições de notificação de cada tarefa",
         "respect_switch_desc": (
-            "Se ativado, uma tarefa cujo interruptor «(notificações)» esteja "
-            "desligado é ignorada mesmo em atraso. Deixe ativado, salvo se "
-            "quiser o aviso independentemente dos interruptores."
+            "Ignorar as tarefas de manutenção cujas notificações individuais estão desativadas."
         ),
         "reminder_hours": "Intervalo de lembrete (horas)",
         "reminder_hours_desc": (
-            "Com que frequência um alerta de manutenção é reenviado enquanto "
-            "a tarefa continuar em atraso. 1 para de hora em hora, 24 para "
-            "uma vez por dia. Os alertas de aparelhos inacessíveis são "
-            "enviados apenas uma vez."
+            "Frequência de repetição dos lembretes de manutenção. Defina 24 horas para um "
+            "lembrete por dia."
         ),
         "unreachable_section": "Aparelhos inacessíveis",
-        "notify_unavailable": "Ativar",
-        "watched_devices": "Aparelhos a vigiar",
+        "notify_unavailable": "Ativar notificações de dispositivos inacessíveis",
+        "notify_unavailable_desc": (
+            "Receba uma notificação móvel quando um dispositivo monitorizado ficar inacessível."
+        ),
+        "watched_devices": "Dispositivos a monitorizar",
         "watched_devices_desc": (
-            "Um aparelho é dado como inacessível quando todas as suas entidades "
-            "estão indisponíveis. A lista é explícita porque uma entidade "
-            "indisponível já não expõe o atributo `reef_role` que permitiria "
-            "encontrá-la. Deixe vazia para desativar a verificação."
+            "Um dispositivo é considerado inacessível quando todas as suas entidades estão "
+            "indisponíveis. Selecione os dispositivos a monitorizar. Deixe em branco para "
+            "desativar a monitorização."
         ),
         "msg_overdue": "Manutenção em atraso de {days} dias: {task}",
         "msg_due_today": "Manutenção para hoje: {task}",
@@ -670,6 +945,43 @@ STRINGS: dict[str, dict[str, str]] = {
             "Hora do primeiro lembrete de manutenção do dia. As verificações ocorrem a cada "
             "cinco minutos. Se escolher as 6:02, o lembrete será enviado às 6:05."
         ),
+        "notify_email": "Notificações por e-mail",
+        "notify_email_desc": (
+            "Envia um resumo de todas as tarefas de manutenção pendentes ou atrasadas por e-mail "
+            "a cada lembrete agendado."
+        ),
+        "email_entity": "Destinatários de e-mail",
+        "email_entity_desc": (
+            "Selecione um ou mais destinatários SMTP para os emails formatados. "
+            "Requer o Home Assistant 2026.8 ou posterior. Deixe em branco para "
+            "desativar estes emails. Para evitar duplicados, exclua estes endereços "
+            "dos destinatários e grupos acima."
+        ),
+        "email_base_url": "URL do painel de manutenção (opcional)",
+        "email_base_url_desc": (
+            "Introduza o URL completo do painel de manutenção do aquário para incluir uma ligação "
+            "direta no e-mail. Utilize um endereço acessível a partir do dispositivo onde lê o "
+            "e-mail. Deixe em branco para omitir a ligação."
+        ),
+        "email_eyebrow": "Manutenção do aquário de recife",
+        "email_title": "Manutenção pendente",
+        "email_tasks_label": "Tarefas a realizar",
+        "email_due_overdue": "Para hoje: {due_today}, em atraso: {overdue}",
+        "email_intro": (
+            "Conclua cada tarefa e, em seguida, pressione o botão correspondente no "
+            "Home Assistant para reiniciar o temporizador."
+        ),
+        "email_status_due": "Para hoje",
+        "email_status_overdue": "Dias de atraso: {days}",
+        "email_open_task": "Abrir painel de manutenção",
+        "email_report_date": "Data do relatório",
+        "email_routine_title": "Passos",
+        "email_step_due": "A FAZER",
+        "email_step_due_desc": "Uma tarefa está por fazer ou em atraso",
+        "email_step_complete": "CONCLUIR",
+        "email_step_complete_desc": "Efetue a manutenção",
+        "email_step_reset": "REINICIAR",
+        "email_step_reset_desc": "Prima o botão da tarefa no Home Assistant",
     },
 }
 
@@ -677,12 +989,13 @@ STRINGS: dict[str, dict[str, str]] = {
 def header(lang: str) -> str:
     """The blueprint metadata and inputs, in one language."""
     s = STRINGS[lang]
+    description = "\n".join("    " + line if line else "" for line in s["description"].splitlines())
     return f"""# Generated by scripts/gen_blueprints.py -- do not edit by hand.
 # Edit the strings in that script and run it again.
 blueprint:
   name: {s["name"]} ({lang}) — v{VERSION}
-  description: >
-    {s["description"]}
+  description: |-
+{description}
   domain: automation
   source_url: {REPO}
   input:
@@ -698,6 +1011,17 @@ blueprint:
           default: "Reef"
           selector:
             text:
+        email_entity:
+          name: {s["email_entity"]}
+          description: >
+            {s["email_entity_desc"]}
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: notify
+                  integration: smtp
 
     maintenance_section:
       name: {s["maintenance_section"]}
@@ -708,6 +1032,12 @@ blueprint:
           description: >
             {s["notify_maintenance_desc"]}
           default: true
+          selector: {{boolean: {{}}}}
+        notify_email:
+          name: {s["notify_email"]}
+          description: >
+            {s["notify_email_desc"]}
+          default: false
           selector: {{boolean: {{}}}}
         maintenance_respect_switch:
           name: {s["respect_switch"]}
@@ -733,6 +1063,13 @@ blueprint:
           default: "00:00:00"
           selector:
             time:
+        email_base_url:
+          name: {s["email_base_url"]}
+          description: >
+            {s["email_base_url_desc"]}
+          default: ""
+          selector:
+            text:
 
     unreachable_section:
       name: {s["unreachable_section"]}
@@ -740,6 +1077,8 @@ blueprint:
       input:
         notify_unavailable:
           name: {s["notify_unavailable"]}
+          description: >
+            {s["notify_unavailable_desc"]}
           default: true
           selector: {{boolean: {{}}}}
         watched_devices:
@@ -782,13 +1121,29 @@ def render(lang: str) -> str:
     overdue = f'"{overdue}"'.replace(' ~ ""', "").replace('"" ~ ', "")
 
     combined = f"({due_today} if dl == 0 else {overdue})"
+
+    # The email digest line splices the two counts into the translated
+    # sentence with the same concatenation pattern, so leading and trailing
+    # placeholders clean up the same way.
+    duo = (
+        s["email_due_overdue"]
+        .replace("{due_today}", '" ~ due_today ~ "')
+        .replace("{overdue}", '" ~ overdue ~ "')
+    )
+    duo = f'"{duo}"'.replace(' ~ ""', "").replace('"" ~ ', "")
+    duo = f"({duo})"
+
+    def jlit(value: str) -> str:
+        # A double-quoted Jinja string literal, escaped for safe splicing.
+        return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
     body = (
         BODY.replace("NOTIFY_VARIABLES", NOTIFY_VARIABLES)
-        .replace("NOTIFY_PLAN", notify_plan(6, lang))
+        .replace("NOTIFY_PLAN", notify_plan(14, lang))
         .replace(
             "NOTIFY_SEND",
             notify_send(
-                12,
+                20,
                 title="{{ title }}",
                 message="{{ message }}",
                 # alert_once: an unreachable device is reported at every run.
@@ -800,6 +1155,23 @@ def render(lang: str) -> str:
         )
         .replace("MSG_OVERDUE", combined)
         .replace("MSG_UNREACHABLE", f"'{s['msg_unreachable']}'")
+        # _DESC markers before their prefixes, or the short one eats them.
+        .replace("MSG_EMAIL_STEP_DUE_DESC", jlit(s["email_step_due_desc"]))
+        .replace("MSG_EMAIL_STEP_COMPLETE_DESC", jlit(s["email_step_complete_desc"]))
+        .replace("MSG_EMAIL_STEP_RESET_DESC", jlit(s["email_step_reset_desc"]))
+        .replace("MSG_EMAIL_STEP_DUE", jlit(s["email_step_due"]))
+        .replace("MSG_EMAIL_STEP_COMPLETE", jlit(s["email_step_complete"]))
+        .replace("MSG_EMAIL_STEP_RESET", jlit(s["email_step_reset"]))
+        .replace("MSG_EMAIL_ROUTINE_TITLE", jlit(s["email_routine_title"]))
+        .replace("MSG_EMAIL_STATUS_OVERDUE", jlit(s["email_status_overdue"]))
+        .replace("MSG_EMAIL_STATUS_DUE", jlit(s["email_status_due"]))
+        .replace("MSG_EMAIL_TASKS_LABEL", jlit(s["email_tasks_label"]))
+        .replace("MSG_EMAIL_DUE_OVERDUE", duo)
+        .replace("MSG_EMAIL_REPORT_DATE", jlit(s["email_report_date"]))
+        .replace("MSG_EMAIL_OPEN_TASK", jlit(s["email_open_task"]))
+        .replace("MSG_EMAIL_EYEBROW", jlit(s["email_eyebrow"]))
+        .replace("MSG_EMAIL_TITLE", jlit(s["email_title"]))
+        .replace("MSG_EMAIL_INTRO", jlit(s["email_intro"]))
         .replace("TITLE_PREFIX", s["title_prefix"])
     )
     return header(lang) + body
