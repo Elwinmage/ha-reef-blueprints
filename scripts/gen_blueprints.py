@@ -50,7 +50,7 @@ LANGS = ["en", "fr", "de", "es", "it", "nl", "pl", "pt"]
 #
 # Notification throttling:
 #
-#   * Maintenance alerts are gated by a modulo check on the clock hour so
+#   * Maintenance alerts are gated by a modulo check on local clock time so
 #     they fire only once per `reminder_hours`-wide window (e.g. at hours
 #     0, 4, 8, 12, 16, 20 for a 4-hour interval).
 #
@@ -75,6 +75,7 @@ NOTIFY_VARIABLES
   reminder_hours: !input reminder_hours
   notify_unavailable: !input notify_unavailable
   watched_devices: !input watched_devices
+  start_time: !input start_time
   # The shared contract. Every integration of the ecosystem tags its
   # maintenance buttons with a reef_role starting with this prefix.
   role_maintenance_prefix: "maint_"
@@ -85,13 +86,18 @@ action:
       alerts: >
         {%- set ns = namespace(items=[]) -%}
 
-        {#- Maintenance alerts fire only inside a time window whose width
-            equals the configured reminder_hours.  With reminder_hours=4
-            the window opens at hours 0, 4, 8, 12, 16, 20 for five
-            minutes each -- just enough for the /5 trigger to hit it
-            exactly once. -#}
-        {%- set maint_window = (now().hour % (reminder_hours | int) == 0)
-                               and now().minute < 5 -%}
+        {#- Each local day is anchored at start_time. Reset elapsed time
+            modulo 1440 before applying the interval, so intervals that do
+            not divide 24 hours do not drift. A five-minute window contains
+            one /5 tick on an ordinary day (seconds are ignored). -#}
+        {%- set anchor_parts = start_time.split(':') -%}
+        {%- set anchor_minutes = (anchor_parts[0] | int) * 60
+                                 + (anchor_parts[1] | int) -%}
+        {%- set clock = now() -%}
+        {%- set minutes_of_day = clock.hour * 60 + clock.minute -%}
+        {%- set elapsed_minutes = (minutes_of_day - anchor_minutes) % 1440 -%}
+        {%- set maint_window = (elapsed_minutes
+                                % ((reminder_hours | int) * 60)) < 5 -%}
 
         {#- 1) Maintenance overdue -- gated by maint_window so the user
             is not buzzed every five minutes.
@@ -224,6 +230,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "msg_due_today": "Maintenance due today: {task}",
         "msg_unreachable": "Device unreachable",
         "title_prefix": "Reef — ",
+        "start_time": "Daily start time",
+        "start_time_desc": (
+            "Time of the first maintenance reminder each day. Checks run every five minutes, "
+            "so a start time of 6:02 AM will send the reminder at 6:05 AM."
+        ),
     },
     "fr": {
         "name": "Surveillance maintenance récif",
@@ -281,6 +292,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "msg_due_today": "Entretien à faire aujourd'hui : {task}",
         "msg_unreachable": "Appareil injoignable",
         "title_prefix": "Récif — ",
+        "start_time": "Heure de début quotidienne",
+        "start_time_desc": (
+            "Heure du premier rappel d’entretien de la journée. Les vérifications ont lieu "
+            "toutes les cinq minutes. Si vous choisissez 6 h 02, le rappel sera envoyé à 6 h "
+            "05."
+        ),
     },
     "de": {
         "name": "Riff-Wartungsüberwachung",
@@ -340,6 +357,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "msg_due_today": "Wartung heute fällig: {task}",
         "msg_unreachable": "Gerät nicht erreichbar",
         "title_prefix": "Riff — ",
+        "start_time": "Tägliche Startzeit",
+        "start_time_desc": (
+            "Uhrzeit der ersten Wartungserinnerung des Tages. Die Prüfung erfolgt alle fünf "
+            "Minuten. Bei einer Startzeit von 6:02 Uhr wird die Erinnerung um 6:05 Uhr "
+            "gesendet."
+        ),
     },
     "es": {
         "name": "Vigilancia de mantenimiento del arrecife",
@@ -395,6 +418,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "msg_due_today": "Mantenimiento pendiente hoy: {task}",
         "msg_unreachable": "Dispositivo no disponible",
         "title_prefix": "Arrecife — ",
+        "start_time": "Hora de inicio diaria",
+        "start_time_desc": (
+            "Hora del primer recordatorio de mantenimiento del día. Las comprobaciones se "
+            "realizan cada cinco minutos. Si eliges las 6:02, el recordatorio se enviará a "
+            "las 6:05."
+        ),
     },
     "it": {
         "name": "Sorveglianza manutenzione barriera",
@@ -453,6 +482,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "msg_due_today": "Manutenzione da fare oggi: {task}",
         "msg_unreachable": "Dispositivo irraggiungibile",
         "title_prefix": "Barriera — ",
+        "start_time": "Ora di inizio giornaliera",
+        "start_time_desc": (
+            "Ora del primo promemoria di manutenzione della giornata. Il controllo avviene "
+            "ogni cinque minuti. Se scegli le 6:02, il promemoria verrà inviato alle 6:05."
+        ),
     },
     "nl": {
         "name": "Rif-onderhoudsbewaking",
@@ -510,6 +544,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "msg_due_today": "Onderhoud vandaag gepland: {task}",
         "msg_unreachable": "Apparaat onbereikbaar",
         "title_prefix": "Rif — ",
+        "start_time": "Dagelijkse starttijd",
+        "start_time_desc": (
+            "Tijd van de eerste onderhoudsherinnering van de dag. Er wordt elke vijf minuten "
+            "gecontroleerd. Kies je 6:02 uur, dan wordt de herinnering om 6:05 uur verzonden."
+        ),
     },
     "pl": {
         "name": "Monitor konserwacji rafy",
@@ -565,6 +604,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "msg_due_today": "Konserwacja do wykonania dzisiaj: {task}",
         "msg_unreachable": "Urządzenie niedostępne",
         "title_prefix": "Rafa — ",
+        "start_time": "Codzienna godzina rozpoczęcia",
+        "start_time_desc": (
+            "Godzina pierwszego przypomnienia o konserwacji w danym dniu. Sprawdzanie odbywa "
+            "się co pięć minut. Jeśli wybierzesz 6:02, przypomnienie zostanie wysłane o 6:05."
+        ),
     },
     "pt": {
         "name": "Vigilância de manutenção do recife",
@@ -621,6 +665,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "msg_due_today": "Manutenção para hoje: {task}",
         "msg_unreachable": "Aparelho inacessível",
         "title_prefix": "Recife — ",
+        "start_time": "Hora de início diária",
+        "start_time_desc": (
+            "Hora do primeiro lembrete de manutenção do dia. As verificações ocorrem a cada "
+            "cinco minutos. Se escolher as 6:02, o lembrete será enviado às 6:05."
+        ),
     },
 }
 
@@ -677,6 +726,13 @@ blueprint:
               max: 24
               unit_of_measurement: "h"
               mode: slider
+        start_time:
+          name: {s["start_time"]}
+          description: >
+            {s["start_time_desc"]}
+          default: "00:00:00"
+          selector:
+            time:
 
     unreachable_section:
       name: {s["unreachable_section"]}
