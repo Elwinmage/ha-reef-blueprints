@@ -51,8 +51,10 @@ LANGS = ["en", "fr", "de", "es", "it", "nl", "pl", "pt"]
 # Notification throttling:
 #
 #   * Maintenance alerts are gated by a modulo check on local clock time so
-#     they fire only once per `reminder_hours`-wide window (e.g. at hours
-#     0, 4, 8, 12, 16, 20 for a 4-hour interval).
+#     they fire only once per `reminder_hours`-wide window. The windows are
+#     counted from the daily start time and there is none before it: hours
+#     0, 4, 8, 12, 16, 20 for a 4-hour interval and the default start, hours
+#     8, 12, 16, 20 for a start at 08:00.
 #
 #   * Unreachable alerts are sent every run (fast detection) but carry
 #     `alert_once: true` so Android does not re-buzz after the first
@@ -60,7 +62,9 @@ LANGS = ["en", "fr", "de", "es", "it", "nl", "pl", "pt"]
 #     `tag`, so neither platform spams the user.
 #
 # Who is notified, and how, is shared with the other blueprints: see
-# blueprint_lib.py.
+# blueprint_lib.py. The formatted emails come on top of it, and an email
+# recipient that is also one of the general recipients gets the formatted
+# email of an alert in place of its plain message, never both.
 # ---------------------------------------------------------------------------
 
 BODY = """
@@ -90,18 +94,25 @@ action:
       alerts: >
         {%- set ns = namespace(items=[]) -%}
 
-        {#- Each local day is anchored at start_time. Reset elapsed time
-            modulo 1440 before applying the interval, so intervals that do
-            not divide 24 hours do not drift. A five-minute window contains
-            one /5 tick on an ordinary day (seconds are ignored). -#}
+        {#- The day of the reminders runs from start_time to midnight:
+            nothing before start_time, then one reminder every
+            reminder_hours, counted again from start_time the next day so
+            an interval that does not divide 24 hours does not drift.
+            The checks run on the five-minute grid, so the start is moved
+            to the next check; for a start in the last minutes of the day
+            that check is midnight. A five-minute window then holds one /5
+            tick on an ordinary day (seconds are ignored). With the default
+            00:00 this is the schedule there was before start_time. -#}
         {%- set anchor_parts = start_time.split(':') -%}
         {%- set anchor_minutes = (anchor_parts[0] | int) * 60
                                  + (anchor_parts[1] | int) -%}
+        {%- set first_check = (((anchor_minutes + 4) // 5) * 5) % 1440 -%}
         {%- set clock = now() -%}
         {%- set minutes_of_day = clock.hour * 60 + clock.minute -%}
-        {%- set elapsed_minutes = (minutes_of_day - anchor_minutes) % 1440 -%}
-        {%- set maint_window = (elapsed_minutes
-                                % ((reminder_hours | int) * 60)) < 5 -%}
+        {%- set elapsed_minutes = minutes_of_day - first_check -%}
+        {%- set maint_window = elapsed_minutes >= 0
+                               and (elapsed_minutes
+                                    % ((reminder_hours | int) * 60)) < 5 -%}
 
         {#- 1) Maintenance overdue -- gated by maint_window so the user
             is not buzzed every five minutes.
@@ -160,6 +171,29 @@ action:
 
         {{ ns.items }}
 
+  - alias: "Resolve the email recipients"
+    variables:
+      # Resolved before the two deliveries run side by side, which share no
+      # variable: the formatted emails go to these entities, and the plain
+      # notifications leave them out.
+      smtp_recipients: >-
+        {%- set ns = namespace(items=[]) -%}
+        {%- set selected = [email_entity] if email_entity is string else email_entity -%}
+        {%- if (notify_email or (notify_unavailable and notify_unreachable_email))
+              and selected is sequence
+              and config_entry_id is defined and config_entry_attr is defined -%}
+          {%- set available = states.notify | map(attribute='entity_id') | list -%}
+          {%- for entity in selected | unique | list -%}
+            {%- if entity in available -%}
+              {%- set entry_id = config_entry_id(entity) -%}
+              {%- if entry_id and config_entry_attr(entry_id, 'domain') == 'smtp' -%}
+                {%- set ns.items = ns.items + [entity] -%}
+              {%- endif -%}
+            {%- endif -%}
+          {%- endfor -%}
+        {%- endif -%}
+        {{ ns.items }}
+
   - alias: "Deliver notifications independently"
     parallel:
       - sequence:
@@ -179,28 +213,24 @@ NOTIFY_PLAN
                         notif_tag: "reef_{{ repeat.item.device }}_{{ repeat.item.type }}"
                         # Decides the alert_once flag when the alert is sent.
                         alert_type: "{{ repeat.item.type }}"
+                        # An email recipient that is also a general recipient,
+                        # picked directly or found inside a group, gets the
+                        # formatted email of this kind of alert when that
+                        # email is enabled, not the plain message as well.
+                        plain_entities: >-
+                          {%- set formatted = notify_email
+                                if repeat.item.type == 'maintenance'
+                                else notify_unreachable_email -%}
+                          {{ notify_plan.entities
+                             | reject('in', smtp_recipients if formatted else [])
+                             | list }}
 NOTIFY_SEND
       - sequence:
-          - alias: "Prepare email recipients"
+          - alias: "Send the formatted emails"
             if:
-              - "{{ (notify_email or (notify_unavailable and notify_unreachable_email)) and email_entity | length > 0 }}"
+              - "{{ smtp_recipients | length > 0 }}"
             then:
               - variables:
-                  smtp_recipients: >-
-                    {%- set ns = namespace(items=[]) -%}
-                    {%- set selected = [email_entity] if email_entity is string else email_entity -%}
-                    {%- if selected is sequence and config_entry_id is defined and config_entry_attr is defined -%}
-                      {%- set available = states.notify | map(attribute='entity_id') | list -%}
-                      {%- for entity in selected | unique | list -%}
-                        {%- if entity in available -%}
-                          {%- set entry_id = config_entry_id(entity) -%}
-                          {%- if entry_id and config_entry_attr(entry_id, 'domain') == 'smtp' -%}
-                            {%- set ns.items = ns.items + [entity] -%}
-                          {%- endif -%}
-                        {%- endif -%}
-                      {%- endfor -%}
-                    {%- endif -%}
-                    {{ ns.items }}
                   maint_tasks: >-
                     {{ alerts | selectattr('type', 'eq', 'maintenance') | list }}
               - parallel:
@@ -436,8 +466,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "title_prefix": "Reef — ",
         "start_time": "Daily start time",
         "start_time_desc": (
-            "Time of the first maintenance reminder each day. Checks run every five minutes, "
-            "so a start time of 6:02 AM will send the reminder at 6:05 AM."
+            "Time of the first maintenance reminder each day. No reminder is "
+            "sent before it; the next ones follow at the reminder interval "
+            "until midnight. Checks run every five minutes, so a start time "
+            "of 6:02 AM will send the reminder at 6:05 AM."
         ),
         "notify_email": "Send email notifications",
         "notify_email_desc": (
@@ -446,10 +478,11 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "email_entity": "Email recipients",
         "email_entity_desc": (
-            "Choose one or more SMTP recipients for formatted emails. Requires Home "
-            "Assistant 2026.8 or later. Leave empty to skip formatted emails. To "
-            "avoid extra messages, keep these addresses out of the general recipients "
-            "and groups above."
+            "Choose one or more SMTP recipients for formatted emails. "
+            "Requires Home Assistant 2026.8 or later. Leave empty to skip "
+            "formatted emails. A recipient also picked above, directly or "
+            "through a group, gets the formatted email in place of the plain "
+            "message, never both."
         ),
         "email_base_url": "Maintenance dashboard URL (optional)",
         "email_base_url_desc": (
@@ -533,9 +566,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "title_prefix": "Récif — ",
         "start_time": "Heure de début quotidienne",
         "start_time_desc": (
-            "Heure du premier rappel d’entretien de la journée. Les vérifications ont lieu "
-            "toutes les cinq minutes. Si vous choisissez 6 h 02, le rappel sera envoyé à 6 h "
-            "05."
+            "Heure du premier rappel d’entretien de la journée. Aucun rappel "
+            "n’est envoyé avant ; les suivants se succèdent selon "
+            "l’intervalle de rappel jusqu’à minuit. Les vérifications ont "
+            "lieu toutes les cinq minutes. Si vous choisissez 6 h 02, le "
+            "rappel sera envoyé à 6 h 05."
         ),
         "notify_email": "Envoyer des notifications par e-mail",
         "notify_email_desc": (
@@ -544,10 +579,12 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "email_entity": "Destinataires des e-mails",
         "email_entity_desc": (
-            "Choisissez un ou plusieurs destinataires SMTP pour les e-mails mis en "
-            "forme. Home Assistant 2026.8 ou ultérieur est requis. Laissez ce champ "
-            "vide pour désactiver ces e-mails. Pour éviter les doublons, excluez ces "
-            "adresses des destinataires et groupes ci-dessus."
+            "Choisissez un ou plusieurs destinataires SMTP pour les e-mails "
+            "mis en forme. Home Assistant 2026.8 ou ultérieur est requis. "
+            "Laissez ce champ vide pour désactiver ces e-mails. Un "
+            "destinataire également choisi ci-dessus, directement ou par un "
+            "groupe, reçoit l’e-mail mis en forme à la place du message "
+            "simple, jamais les deux."
         ),
         "email_base_url": "URL du tableau de bord d’entretien (facultatif)",
         "email_base_url_desc": (
@@ -635,9 +672,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "title_prefix": "Riff — ",
         "start_time": "Tägliche Startzeit",
         "start_time_desc": (
-            "Uhrzeit der ersten Wartungserinnerung des Tages. Die Prüfung erfolgt alle fünf "
-            "Minuten. Bei einer Startzeit von 6:02 Uhr wird die Erinnerung um 6:05 Uhr "
-            "gesendet."
+            "Uhrzeit der ersten Wartungserinnerung des Tages. Davor wird "
+            "keine Erinnerung gesendet; die weiteren folgen im "
+            "Erinnerungsintervall bis Mitternacht. Die Prüfung erfolgt alle "
+            "fünf Minuten. Bei einer Startzeit von 6:02 Uhr wird die "
+            "Erinnerung um 6:05 Uhr gesendet."
         ),
         "notify_email": "E-Mail-Benachrichtigungen senden",
         "notify_email_desc": (
@@ -646,10 +685,11 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "email_entity": "E-Mail-Empfänger",
         "email_entity_desc": (
-            "Wählen Sie einen oder mehrere SMTP-Empfänger für formatierte E-Mails "
-            "aus. Erfordert Home Assistant 2026.8 oder neuer. Leer lassen, um diese "
-            "E-Mails zu deaktivieren. Um doppelte Nachrichten zu vermeiden, lassen "
-            "Sie diese Adressen bei den Empfängern und Gruppen oben weg."
+            "Wählen Sie einen oder mehrere SMTP-Empfänger für formatierte "
+            "E-Mails aus. Erfordert Home Assistant 2026.8 oder neuer. Leer "
+            "lassen, um diese E-Mails zu deaktivieren. Ein Empfänger, der "
+            "auch oben gewählt ist, direkt oder über eine Gruppe, erhält die "
+            "formatierte E-Mail anstelle der einfachen Nachricht, nie beides."
         ),
         "email_base_url": "URL des Wartungsdashboards (optional)",
         "email_base_url_desc": (
@@ -740,9 +780,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "title_prefix": "Arrecife — ",
         "start_time": "Hora de inicio diaria",
         "start_time_desc": (
-            "Hora del primer recordatorio de mantenimiento del día. Las comprobaciones se "
-            "realizan cada cinco minutos. Si eliges las 6:02, el recordatorio se enviará a "
-            "las 6:05."
+            "Hora del primer recordatorio de mantenimiento del día. Antes no "
+            "se envía ningún recordatorio; los siguientes llegan según el "
+            "intervalo de recordatorio hasta la medianoche. Las "
+            "comprobaciones se realizan cada cinco minutos. Si eliges las "
+            "6:02, el recordatorio se enviará a las 6:05."
         ),
         "notify_email": "Enviar notificaciones por correo electrónico",
         "notify_email_desc": (
@@ -751,10 +793,11 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "email_entity": "Destinatarios del correo electrónico",
         "email_entity_desc": (
-            "Selecciona uno o varios destinatarios SMTP para los correos con formato. "
-            "Requiere Home Assistant 2026.8 o posterior. Deja el campo vacío para "
-            "desactivar estos correos. Para evitar duplicados, no incluyas estas "
-            "direcciones en los destinatarios o grupos de arriba."
+            "Selecciona uno o varios destinatarios SMTP para los correos con "
+            "formato. Requiere Home Assistant 2026.8 o posterior. Deja el "
+            "campo vacío para desactivar estos correos. Un destinatario "
+            "elegido también arriba, directamente o mediante un grupo, recibe "
+            "el correo con formato en lugar del mensaje simple, nunca ambos."
         ),
         "email_base_url": "URL del panel de mantenimiento (opcional)",
         "email_base_url_desc": (
@@ -843,8 +886,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "title_prefix": "Barriera — ",
         "start_time": "Ora di inizio giornaliera",
         "start_time_desc": (
-            "Ora del primo promemoria di manutenzione della giornata. Il controllo avviene "
-            "ogni cinque minuti. Se scegli le 6:02, il promemoria verrà inviato alle 6:05."
+            "Ora del primo promemoria di manutenzione della giornata. Prima "
+            "non viene inviato alcun promemoria; i successivi seguono "
+            "l’intervallo di promemoria fino a mezzanotte. Il controllo "
+            "avviene ogni cinque minuti. Se scegli le 6:02, il promemoria "
+            "verrà inviato alle 6:05."
         ),
         "notify_email": "Invia notifiche via e-mail",
         "notify_email_desc": (
@@ -853,10 +899,11 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "email_entity": "Destinatari e-mail",
         "email_entity_desc": (
-            "Seleziona uno o più destinatari SMTP per le email formattate. Richiede "
-            "Home Assistant 2026.8 o successivo. Lascia vuoto per disattivare queste "
-            "email. Per evitare duplicati, escludi questi indirizzi dai destinatari e "
-            "dai gruppi indicati sopra."
+            "Seleziona uno o più destinatari SMTP per le email formattate. "
+            "Richiede Home Assistant 2026.8 o successivo. Lascia vuoto per "
+            "disattivare queste email. Un destinatario scelto anche sopra, "
+            "direttamente o tramite un gruppo, riceve l’email formattata al "
+            "posto del messaggio semplice, mai entrambi."
         ),
         "email_base_url": "URL del pannello di manutenzione (facoltativo)",
         "email_base_url_desc": (
@@ -942,8 +989,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "title_prefix": "Rif — ",
         "start_time": "Dagelijkse starttijd",
         "start_time_desc": (
-            "Tijd van de eerste onderhoudsherinnering van de dag. Er wordt elke vijf minuten "
-            "gecontroleerd. Kies je 6:02 uur, dan wordt de herinnering om 6:05 uur verzonden."
+            "Tijd van de eerste onderhoudsherinnering van de dag. Daarvoor "
+            "wordt geen herinnering verzonden; de volgende volgen het "
+            "herinneringsinterval tot middernacht. Er wordt elke vijf minuten "
+            "gecontroleerd. Kies je 6:02 uur, dan wordt de herinnering om "
+            "6:05 uur verzonden."
         ),
         "notify_email": "E-mailmeldingen verzenden",
         "notify_email_desc": (
@@ -952,10 +1002,11 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "email_entity": "E-mailontvangers",
         "email_entity_desc": (
-            "Kies een of meer SMTP-ontvangers voor opgemaakte e-mails. Vereist Home "
-            "Assistant 2026.8 of hoger. Laat leeg om deze e-mails uit te schakelen. "
-            "Neem deze adressen niet op bij de ontvangers of groepen hierboven om "
-            "dubbele berichten te voorkomen."
+            "Kies een of meer SMTP-ontvangers voor opgemaakte e-mails. "
+            "Vereist Home Assistant 2026.8 of hoger. Laat leeg om deze "
+            "e-mails uit te schakelen. Een ontvanger die ook hierboven is "
+            "gekozen, rechtstreeks of via een groep, krijgt de opgemaakte "
+            "e-mail in plaats van het gewone bericht, nooit beide."
         ),
         "email_base_url": "URL van het onderhoudsdashboard (optioneel)",
         "email_base_url_desc": (
@@ -1038,8 +1089,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "title_prefix": "Rafa — ",
         "start_time": "Codzienna godzina rozpoczęcia",
         "start_time_desc": (
-            "Godzina pierwszego przypomnienia o konserwacji w danym dniu. Sprawdzanie odbywa "
-            "się co pięć minut. Jeśli wybierzesz 6:02, przypomnienie zostanie wysłane o 6:05."
+            "Godzina pierwszego przypomnienia o konserwacji w danym dniu. "
+            "Wcześniej żadne przypomnienie nie jest wysyłane; kolejne "
+            "następują zgodnie z interwałem przypomnienia aż do północy. "
+            "Sprawdzanie odbywa się co pięć minut. Jeśli wybierzesz 6:02, "
+            "przypomnienie zostanie wysłane o 6:05."
         ),
         "notify_email": "Wysyłaj powiadomienia e-mail",
         "notify_email_desc": (
@@ -1048,10 +1102,11 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "email_entity": "Odbiorcy e-mail",
         "email_entity_desc": (
-            "Wybierz jednego lub kilku odbiorców SMTP dla sformatowanych e-maili. "
-            "Wymagany jest Home Assistant 2026.8 lub nowszy. Pozostaw puste, aby "
-            "wyłączyć te e-maile. Aby uniknąć duplikatów, pomiń te adresy wśród "
-            "odbiorców i grup powyżej."
+            "Wybierz jednego lub kilku odbiorców SMTP dla sformatowanych "
+            "e-maili. Wymagany jest Home Assistant 2026.8 lub nowszy. "
+            "Pozostaw puste, aby wyłączyć te e-maile. Odbiorca wybrany "
+            "również powyżej, bezpośrednio lub przez grupę, otrzymuje "
+            "sformatowany e-mail zamiast zwykłej wiadomości, nigdy obie."
         ),
         "email_base_url": "URL panelu konserwacji (opcjonalnie)",
         "email_base_url_desc": (
@@ -1135,8 +1190,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "title_prefix": "Recife — ",
         "start_time": "Hora de início diária",
         "start_time_desc": (
-            "Hora do primeiro lembrete de manutenção do dia. As verificações ocorrem a cada "
-            "cinco minutos. Se escolher as 6:02, o lembrete será enviado às 6:05."
+            "Hora do primeiro lembrete de manutenção do dia. Antes dela não é "
+            "enviado nenhum lembrete; os seguintes seguem o intervalo de "
+            "lembrete até à meia-noite. As verificações ocorrem a cada cinco "
+            "minutos. Se escolher as 6:02, o lembrete será enviado às 6:05."
         ),
         "notify_email": "Enviar notificações por e-mail",
         "notify_email_desc": (
@@ -1145,10 +1202,11 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "email_entity": "Destinatários de e-mail",
         "email_entity_desc": (
-            "Selecione um ou mais destinatários SMTP para os emails formatados. "
-            "Requer o Home Assistant 2026.8 ou posterior. Deixe em branco para "
-            "desativar estes emails. Para evitar duplicados, exclua estes endereços "
-            "dos destinatários e grupos acima."
+            "Selecione um ou mais destinatários SMTP para os emails "
+            "formatados. Requer o Home Assistant 2026.8 ou posterior. Deixe "
+            "em branco para desativar estes emails. Um destinatário escolhido "
+            "também acima, diretamente ou através de um grupo, recebe o email "
+            "formatado em vez da mensagem simples, nunca ambos."
         ),
         "email_base_url": "URL do painel de manutenção (opcional)",
         "email_base_url_desc": (
@@ -1366,6 +1424,8 @@ def render(lang: str) -> str:
                     "({'tag': notif_tag, 'alert_once': true}\n"
                     "   if alert_type == 'unreachable' else {'tag': notif_tag})"
                 ),
+                # Without the recipients of the formatted email of this alert.
+                entities="plain_entities",
             ),
         )
         .replace("MSG_OVERDUE", combined)

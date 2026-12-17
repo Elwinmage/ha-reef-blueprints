@@ -42,7 +42,7 @@ blueprint:
         email_entity:
           name: Email recipients
           description: >
-            Choose one or more SMTP recipients for formatted emails. Requires Home Assistant 2026.8 or later. Leave empty to skip formatted emails. To avoid extra messages, keep these addresses out of the general recipients and groups above.
+            Choose one or more SMTP recipients for formatted emails. Requires Home Assistant 2026.8 or later. Leave empty to skip formatted emails. A recipient also picked above, directly or through a group, gets the formatted email in place of the plain message, never both.
           default: []
           selector:
             entity:
@@ -87,7 +87,7 @@ blueprint:
         start_time:
           name: Daily start time
           description: >
-            Time of the first maintenance reminder each day. Checks run every five minutes, so a start time of 6:02 AM will send the reminder at 6:05 AM.
+            Time of the first maintenance reminder each day. No reminder is sent before it; the next ones follow at the reminder interval until midnight. Checks run every five minutes, so a start time of 6:02 AM will send the reminder at 6:05 AM.
           default: "00:00:00"
           selector:
             time:
@@ -168,18 +168,25 @@ action:
       alerts: >
         {%- set ns = namespace(items=[]) -%}
 
-        {#- Each local day is anchored at start_time. Reset elapsed time
-            modulo 1440 before applying the interval, so intervals that do
-            not divide 24 hours do not drift. A five-minute window contains
-            one /5 tick on an ordinary day (seconds are ignored). -#}
+        {#- The day of the reminders runs from start_time to midnight:
+            nothing before start_time, then one reminder every
+            reminder_hours, counted again from start_time the next day so
+            an interval that does not divide 24 hours does not drift.
+            The checks run on the five-minute grid, so the start is moved
+            to the next check; for a start in the last minutes of the day
+            that check is midnight. A five-minute window then holds one /5
+            tick on an ordinary day (seconds are ignored). With the default
+            00:00 this is the schedule there was before start_time. -#}
         {%- set anchor_parts = start_time.split(':') -%}
         {%- set anchor_minutes = (anchor_parts[0] | int) * 60
                                  + (anchor_parts[1] | int) -%}
+        {%- set first_check = (((anchor_minutes + 4) // 5) * 5) % 1440 -%}
         {%- set clock = now() -%}
         {%- set minutes_of_day = clock.hour * 60 + clock.minute -%}
-        {%- set elapsed_minutes = (minutes_of_day - anchor_minutes) % 1440 -%}
-        {%- set maint_window = (elapsed_minutes
-                                % ((reminder_hours | int) * 60)) < 5 -%}
+        {%- set elapsed_minutes = minutes_of_day - first_check -%}
+        {%- set maint_window = elapsed_minutes >= 0
+                               and (elapsed_minutes
+                                    % ((reminder_hours | int) * 60)) < 5 -%}
 
         {#- 1) Maintenance overdue -- gated by maint_window so the user
             is not buzzed every five minutes.
@@ -236,6 +243,29 @@ action:
           {%- endfor -%}
         {%- endif -%}
 
+        {{ ns.items }}
+
+  - alias: "Resolve the email recipients"
+    variables:
+      # Resolved before the two deliveries run side by side, which share no
+      # variable: the formatted emails go to these entities, and the plain
+      # notifications leave them out.
+      smtp_recipients: >-
+        {%- set ns = namespace(items=[]) -%}
+        {%- set selected = [email_entity] if email_entity is string else email_entity -%}
+        {%- if (notify_email or (notify_unavailable and notify_unreachable_email))
+              and selected is sequence
+              and config_entry_id is defined and config_entry_attr is defined -%}
+          {%- set available = states.notify | map(attribute='entity_id') | list -%}
+          {%- for entity in selected | unique | list -%}
+            {%- if entity in available -%}
+              {%- set entry_id = config_entry_id(entity) -%}
+              {%- if entry_id and config_entry_attr(entry_id, 'domain') == 'smtp' -%}
+                {%- set ns.items = ns.items + [entity] -%}
+              {%- endif -%}
+            {%- endif -%}
+          {%- endfor -%}
+        {%- endif -%}
         {{ ns.items }}
 
   - alias: "Deliver notifications independently"
@@ -316,14 +346,25 @@ action:
                         notif_tag: "reef_{{ repeat.item.device }}_{{ repeat.item.type }}"
                         # Decides the alert_once flag when the alert is sent.
                         alert_type: "{{ repeat.item.type }}"
+                        # An email recipient that is also a general recipient,
+                        # picked directly or found inside a group, gets the
+                        # formatted email of this kind of alert when that
+                        # email is enabled, not the plain message as well.
+                        plain_entities: >-
+                          {%- set formatted = notify_email
+                                if repeat.item.type == 'maintenance'
+                                else notify_unreachable_email -%}
+                          {{ notify_plan.entities
+                             | reject('in', smtp_recipients if formatted else [])
+                             | list }}
                     - alias: "Notify the notify entities"
                       if:
-                        - "{{ notify_plan.entities | count > 0 }}"
+                        - "{{ plain_entities | count > 0 }}"
                       then:
                         - service: notify.send_message
                           continue_on_error: true
                           target:
-                            entity_id: "{{ notify_plan.entities }}"
+                            entity_id: "{{ plain_entities }}"
                           data:
                             title: "{{ title }}"
                             message: "{{ message }}"
@@ -342,26 +383,11 @@ action:
                                 {{ dict(extra, channel=notify_channel)
                                    if notify_channel else extra }}
       - sequence:
-          - alias: "Prepare email recipients"
+          - alias: "Send the formatted emails"
             if:
-              - "{{ (notify_email or (notify_unavailable and notify_unreachable_email)) and email_entity | length > 0 }}"
+              - "{{ smtp_recipients | length > 0 }}"
             then:
               - variables:
-                  smtp_recipients: >-
-                    {%- set ns = namespace(items=[]) -%}
-                    {%- set selected = [email_entity] if email_entity is string else email_entity -%}
-                    {%- if selected is sequence and config_entry_id is defined and config_entry_attr is defined -%}
-                      {%- set available = states.notify | map(attribute='entity_id') | list -%}
-                      {%- for entity in selected | unique | list -%}
-                        {%- if entity in available -%}
-                          {%- set entry_id = config_entry_id(entity) -%}
-                          {%- if entry_id and config_entry_attr(entry_id, 'domain') == 'smtp' -%}
-                            {%- set ns.items = ns.items + [entity] -%}
-                          {%- endif -%}
-                        {%- endif -%}
-                      {%- endfor -%}
-                    {%- endif -%}
-                    {{ ns.items }}
                   maint_tasks: >-
                     {{ alerts | selectattr('type', 'eq', 'maintenance') | list }}
               - parallel:

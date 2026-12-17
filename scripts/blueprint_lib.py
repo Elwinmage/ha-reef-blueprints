@@ -136,15 +136,18 @@ _NOTIFY_PLAN = """\
 # first: nothing an action does can then keep them from being notified. A
 # recipient that fails to send must not stop the others, hence
 # continue_on_error.
+#
+# ENTITIES is `notify_plan.entities` unless the blueprint narrows it: one that
+# also reaches some of these entities another way leaves them out here.
 _NOTIFY_SEND = """\
 - alias: "Notify the notify entities"
   if:
-    - "{{ notify_plan.entities | count > 0 }}"
+    - "{{ ENTITIES | count > 0 }}"
   then:
     - service: notify.send_message
       continue_on_error: true
       target:
-        entity_id: "{{ notify_plan.entities }}"
+        entity_id: "{{ ENTITIES }}"
       data:
         title: "TITLE"
         message: "MESSAGE"
@@ -173,18 +176,28 @@ def notify_plan(indent: int, lang: str) -> str:
     return textwrap.indent(steps, " " * indent).rstrip("\n")
 
 
-def notify_send(indent: int, title: str, message: str, extra: str) -> str:
+def notify_send(
+    indent: int,
+    title: str,
+    message: str,
+    extra: str,
+    entities: str = "notify_plan.entities",
+) -> str:
     """The steps notifying every recipient of `notify_plan`.
 
     @param title: the title, as it goes between the quotes of the YAML value
     @param message: the message, likewise
     @param extra: Jinja expression of the payload a phone gets besides the
         channel: its `tag`, and `alert_once` when the alert repeats
+    @param entities: Jinja expression of the notify entities that get the
+        title and the message, for a blueprint that leaves some of them out
     """
     # A payload written on several lines stays inside its block scalar.
     payload = ("\n" + " " * 18).join(extra.splitlines())
+    # The entities first: what is spliced in afterwards is not searched again.
     steps = (
-        _NOTIFY_SEND.replace("TITLE", title)
+        _NOTIFY_SEND.replace("ENTITIES", entities)
+        .replace("TITLE", title)
         .replace("MESSAGE", message)
         .replace("EXTRA", payload)
     )
