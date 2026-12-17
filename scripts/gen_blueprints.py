@@ -77,6 +77,7 @@ NOTIFY_VARIABLES
   watched_devices: !input watched_devices
   start_time: !input start_time
   notify_email: !input notify_email
+  notify_unreachable_email: !input notify_unreachable_email
   email_entity: !input email_entity
   email_base_url: !input email_base_url
   # The shared contract. Every integration of the ecosystem tags its
@@ -148,6 +149,7 @@ action:
             {%- if total > 0 and unav == total -%}
               {%- set ns.items = ns.items + [{
                 'type': 'unreachable',
+                'device_id': d,
                 'device': device_attr(d, 'name_by_user')
                           or device_attr(d, 'name') or d,
                 'message': MSG_UNREACHABLE,
@@ -179,9 +181,9 @@ NOTIFY_PLAN
                         alert_type: "{{ repeat.item.type }}"
 NOTIFY_SEND
       - sequence:
-          - alias: "Send maintenance email notifications"
+          - alias: "Prepare email recipients"
             if:
-              - "{{ notify_email and email_entity | length > 0 }}"
+              - "{{ (notify_email or (notify_unavailable and notify_unreachable_email)) and email_entity | length > 0 }}"
             then:
               - variables:
                   smtp_recipients: >-
@@ -201,99 +203,193 @@ NOTIFY_SEND
                     {{ ns.items }}
                   maint_tasks: >-
                     {{ alerts | selectattr('type', 'eq', 'maintenance') | list }}
-              - if:
-                  - "{{ smtp_recipients | length > 0 and maint_tasks | length > 0 }}"
-                then:
-                  - variables:
-                      digest_text: >-
-                        {%- set due_today = maint_tasks | selectattr('days_left', 'eq', 0) | list | count -%}
-                        {%- set overdue = maint_tasks | selectattr('days_left', 'lt', 0) | list | count -%}
-                        {%- set ns = namespace(lines=[]) -%}
-                        {%- for t in maint_tasks -%}
-                          {%- set status = MSG_EMAIL_STATUS_DUE if t.days_left == 0 else MSG_EMAIL_STATUS_OVERDUE.replace('{days}', (-t.days_left) | string) -%}
-                          {%- set ns.lines = ns.lines + ['• ' ~ t.name ~ ' (' ~ t.device ~ ') — ' ~ status] -%}
-                        {%- endfor -%}
-                        {{ MSG_EMAIL_TITLE }}
+              - parallel:
+                  - sequence:
+                      - if:
+                          - "{{ smtp_recipients | length > 0 and notify_email and maint_tasks | length > 0 }}"
+                        then:
+                          - variables:
+                              digest_text: >-
+                                {%- set due_today = maint_tasks | selectattr('days_left', 'eq', 0) | list | count -%}
+                                {%- set overdue = maint_tasks | selectattr('days_left', 'lt', 0) | list | count -%}
+                                {%- set ns = namespace(lines=[]) -%}
+                                {%- for t in maint_tasks -%}
+                                  {%- set status = MSG_EMAIL_STATUS_DUE if t.days_left == 0 else MSG_EMAIL_STATUS_OVERDUE.replace('{days}', (-t.days_left) | string) -%}
+                                  {%- set ns.lines = ns.lines + ['• ' ~ t.name ~ ' (' ~ t.device ~ ') — ' ~ status] -%}
+                                {%- endfor -%}
+                                {{ MSG_EMAIL_TITLE }}
 
-                        {{ MSG_EMAIL_DUE_OVERDUE }}
+                                {{ MSG_EMAIL_DUE_OVERDUE }}
 
-                        {{ ns.lines | join('\\n') }}
+                                {{ ns.lines | join('\\n') }}
 
-                        {{ MSG_EMAIL_INTRO }}
-                        {%- set base = email_base_url | trim -%}
-                        {% if base.startswith('https://') or base.startswith('http://') %}
-                        {{ MSG_EMAIL_OPEN_TASK }}: {{ base }}
-                        {% endif %}
-                      digest_html: >-
-                        {%- set due_today = maint_tasks | selectattr('days_left', 'eq', 0) | list | count -%}
-                        {%- set overdue = maint_tasks | selectattr('days_left', 'lt', 0) | list | count -%}
-                        {%- set base = email_base_url | trim -%}
-                        {%- if not (base.startswith('https://') or base.startswith('http://')) -%}
-                          {%- set base = '' -%}
-                        {%- endif -%}
-                        <div style="margin:0;padding:24px;background-color:#f1f5f9;font-family:Arial,sans-serif;color:#0f172a;color-scheme:light;forced-color-adjust:none;">
-                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#ffffff" style="max-width:640px;margin:0 auto;border-collapse:separate;background-color:#ffffff;border:1px solid #fde68a;border-radius:14px;">
-                        <tr>
-                        <td style="padding:24px;border-left:4px solid #d97706;">
-                        <div style="font-size:13px;line-height:20px;color:#b45309;font-weight:bold;text-transform:uppercase;letter-spacing:1px;">{{ MSG_EMAIL_EYEBROW }}</div>
-                        <div style="margin-top:12px;font-size:18px;line-height:26px;font-weight:bold;color:#0f172a;">{{ MSG_EMAIL_TITLE }}</div>
-                        <div style="margin-top:8px;font-size:32px;line-height:40px;font-weight:bold;color:#0f172a;">{{ maint_tasks | length }}</div>
-                        <div style="margin-top:4px;font-size:15px;line-height:23px;color:#475569;">{{ MSG_EMAIL_TASKS_LABEL }}</div>
-                        <div style="margin-top:8px;font-size:15px;line-height:23px;color:#475569;">{{ MSG_EMAIL_DUE_OVERDUE }}</div>
-                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:24px;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">
-                        <tr>
-                        <td valign="top" style="padding:14px;font-size:12px;line-height:18px;color:#64748b;">{{ MSG_EMAIL_REPORT_DATE | upper }}<br>
-                        <span style="font-size:15px;line-height:22px;font-weight:bold;color:#0f172a;">{{ now().strftime("%Y-%m-%d") }}</span>
-                        <br>
-                        <span style="font-size:12px;line-height:18px;color:#64748b;">{{ now().strftime("%H:%M") }}</span>
-                        </td>
-                        </tr>
-                        </table>
-                        {%- for t in maint_tasks %}<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:12px;table-layout:fixed;">
-                        <tr>
-                        <td width="100%" valign="top" style="padding:14px;border:1px solid #e2e8f0;border-top:4px solid {% if t.days_left < 0 %}#dc2626{% else %}#d97706{% endif %};border-radius:8px;background-color:#ffffff;">
-                        <div style="font-size:15px;line-height:22px;font-weight:bold;color:#0f172a;">{{ t.name | e }}</div>
-                        <div style="margin-top:4px;font-size:12px;line-height:18px;color:#64748b;">{{ t.device | e }}</div>
-                        <div style="margin-top:8px;font-size:12px;line-height:18px;font-weight:bold;color:{% if t.days_left < 0 %}#dc2626{% else %}#b45309{% endif %};">{% if t.days_left < 0 %}{{ MSG_EMAIL_STATUS_OVERDUE.replace('{days}', (-t.days_left) | string) }}{% else %}{{ MSG_EMAIL_STATUS_DUE }}{% endif %}</div>
-                        </td></tr>
-                        </table>{% endfor %}
-                        <div style="margin-top:28px;font-size:15px;line-height:22px;font-weight:bold;color:#0f172a;">{{ MSG_EMAIL_ROUTINE_TITLE }}</div>
-                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:12px;table-layout:fixed;">
-                        <tr>
-                        <td width="32%" valign="top" style="padding:12px 8px;border-top:4px solid #d97706;background-color:#fffbeb;font-size:12px;line-height:18px;color:#64748b;">
-                        <b style="color:#b45309;">1 &nbsp; {{ MSG_EMAIL_STEP_DUE }}</b>
-                        <br>{{ MSG_EMAIL_STEP_DUE_DESC }}</td>
-                        <td width="2%" align="center" style="font-size:16px;color:#94a3b8;">&rarr;</td>
-                        <td width="32%" valign="top" style="padding:12px 8px;border-top:4px solid #2563eb;background-color:#eff6ff;font-size:12px;line-height:18px;color:#64748b;">
-                        <b style="color:#1d4ed8;">2 &nbsp; {{ MSG_EMAIL_STEP_COMPLETE }}</b>
-                        <br>{{ MSG_EMAIL_STEP_COMPLETE_DESC }}</td>
-                        <td width="2%" align="center" style="font-size:16px;color:#94a3b8;">&rarr;</td>
-                        <td width="32%" valign="top" style="padding:12px 8px;border-top:4px solid #15803d;background-color:#f0fdf4;font-size:12px;line-height:18px;color:#64748b;">
-                        <b style="color:#15803d;">3 &nbsp; {{ MSG_EMAIL_STEP_RESET }}</b>
-                        <br>{{ MSG_EMAIL_STEP_RESET_DESC }}</td>
-                        </tr>
-                        </table>
-                        <div style="margin-top:22px;font-size:15px;line-height:22px;color:#475569;">{{ MSG_EMAIL_INTRO }}</div>
-                        {% if base %}<table role="presentation" cellspacing="0" cellpadding="0" align="center" style="margin:24px auto 0;">
-                        <tr><td bgcolor="#245b80" align="center" style="padding:12px 18px;border-radius:8px;">
-                        <a href="{{ base | e }}" style="display:inline-block;color:#ffffff !important;-webkit-text-fill-color:#ffffff !important;text-decoration:none;font-weight:bold;font-size:14px;"><font color="#ffffff">{{ MSG_EMAIL_OPEN_TASK }}</font></a>
-                        </td></tr></table>{% endif %}
-                        </td>
-                        </tr>
-                        </table>
-                        </div>
-                  - repeat:
-                      for_each: "{{ smtp_recipients }}"
-                      sequence:
-                        - service: smtp.send_message
-                          continue_on_error: true
-                          target:
-                            entity_id: "{{ repeat.item }}"
-                          data:
-                            title: >-
-                              TITLE_PREFIX{{ MSG_EMAIL_TITLE }}
-                            message: "{{ digest_text }}"
-                            html: "{{ digest_html }}"
+                                {{ MSG_EMAIL_INTRO }}
+                                {%- set base = email_base_url | trim -%}
+                                {% if base.startswith('https://') or base.startswith('http://') %}
+                                {{ MSG_EMAIL_OPEN_TASK }}: {{ base }}
+                                {% endif %}
+                              digest_html: >-
+                                {%- set due_today = maint_tasks | selectattr('days_left', 'eq', 0) | list | count -%}
+                                {%- set overdue = maint_tasks | selectattr('days_left', 'lt', 0) | list | count -%}
+                                {%- set base = email_base_url | trim -%}
+                                {%- if not (base.startswith('https://') or base.startswith('http://')) -%}
+                                  {%- set base = '' -%}
+                                {%- endif -%}
+                                <div style="margin:0;padding:24px;background-color:#f1f5f9;font-family:Arial,sans-serif;color:#0f172a;color-scheme:light;forced-color-adjust:none;">
+                                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#ffffff" style="max-width:640px;margin:0 auto;border-collapse:separate;background-color:#ffffff;border:1px solid #fde68a;border-radius:14px;">
+                                <tr>
+                                <td style="padding:24px;border-left:4px solid #d97706;">
+                                <div style="font-size:13px;line-height:20px;color:#b45309;font-weight:bold;text-transform:uppercase;letter-spacing:1px;">{{ MSG_EMAIL_EYEBROW }}</div>
+                                <div style="margin-top:12px;font-size:18px;line-height:26px;font-weight:bold;color:#0f172a;">{{ MSG_EMAIL_TITLE }}</div>
+                                <div style="margin-top:8px;font-size:32px;line-height:40px;font-weight:bold;color:#0f172a;">{{ maint_tasks | length }}</div>
+                                <div style="margin-top:4px;font-size:15px;line-height:23px;color:#475569;">{{ MSG_EMAIL_TASKS_LABEL }}</div>
+                                <div style="margin-top:8px;font-size:15px;line-height:23px;color:#475569;">{{ MSG_EMAIL_DUE_OVERDUE }}</div>
+                                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:24px;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">
+                                <tr>
+                                <td valign="top" style="padding:14px;font-size:12px;line-height:18px;color:#64748b;">{{ MSG_EMAIL_REPORT_DATE | upper }}<br>
+                                <span style="font-size:15px;line-height:22px;font-weight:bold;color:#0f172a;">{{ now().strftime("%Y-%m-%d") }}</span>
+                                <br>
+                                <span style="font-size:12px;line-height:18px;color:#64748b;">{{ now().strftime("%H:%M") }}</span>
+                                </td>
+                                </tr>
+                                </table>
+                                {%- for t in maint_tasks %}<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:12px;table-layout:fixed;">
+                                <tr>
+                                <td width="100%" valign="top" style="padding:14px;border:1px solid #e2e8f0;border-top:4px solid {% if t.days_left < 0 %}#dc2626{% else %}#d97706{% endif %};border-radius:8px;background-color:#ffffff;">
+                                <div style="font-size:15px;line-height:22px;font-weight:bold;color:#0f172a;">{{ t.name | e }}</div>
+                                <div style="margin-top:4px;font-size:12px;line-height:18px;color:#64748b;">{{ t.device | e }}</div>
+                                <div style="margin-top:8px;font-size:12px;line-height:18px;font-weight:bold;color:{% if t.days_left < 0 %}#dc2626{% else %}#b45309{% endif %};">{% if t.days_left < 0 %}{{ MSG_EMAIL_STATUS_OVERDUE.replace('{days}', (-t.days_left) | string) }}{% else %}{{ MSG_EMAIL_STATUS_DUE }}{% endif %}</div>
+                                </td></tr>
+                                </table>{% endfor %}
+                                <div style="margin-top:28px;font-size:15px;line-height:22px;font-weight:bold;color:#0f172a;">{{ MSG_EMAIL_ROUTINE_TITLE }}</div>
+                                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:12px;table-layout:fixed;">
+                                <tr>
+                                <td width="32%" valign="top" style="padding:12px 8px;border-top:4px solid #d97706;background-color:#fffbeb;font-size:12px;line-height:18px;color:#64748b;">
+                                <b style="color:#b45309;">1 &nbsp; {{ MSG_EMAIL_STEP_DUE }}</b>
+                                <br>{{ MSG_EMAIL_STEP_DUE_DESC }}</td>
+                                <td width="2%" align="center" style="font-size:16px;color:#94a3b8;">&rarr;</td>
+                                <td width="32%" valign="top" style="padding:12px 8px;border-top:4px solid #2563eb;background-color:#eff6ff;font-size:12px;line-height:18px;color:#64748b;">
+                                <b style="color:#1d4ed8;">2 &nbsp; {{ MSG_EMAIL_STEP_COMPLETE }}</b>
+                                <br>{{ MSG_EMAIL_STEP_COMPLETE_DESC }}</td>
+                                <td width="2%" align="center" style="font-size:16px;color:#94a3b8;">&rarr;</td>
+                                <td width="32%" valign="top" style="padding:12px 8px;border-top:4px solid #15803d;background-color:#f0fdf4;font-size:12px;line-height:18px;color:#64748b;">
+                                <b style="color:#15803d;">3 &nbsp; {{ MSG_EMAIL_STEP_RESET }}</b>
+                                <br>{{ MSG_EMAIL_STEP_RESET_DESC }}</td>
+                                </tr>
+                                </table>
+                                <div style="margin-top:22px;font-size:15px;line-height:22px;color:#475569;">{{ MSG_EMAIL_INTRO }}</div>
+                                {% if base %}<table role="presentation" cellspacing="0" cellpadding="0" align="center" style="margin:24px auto 0;">
+                                <tr><td bgcolor="#245b80" align="center" style="padding:12px 18px;border-radius:8px;">
+                                <a href="{{ base | e }}" style="display:inline-block;color:#ffffff !important;-webkit-text-fill-color:#ffffff !important;text-decoration:none;font-weight:bold;font-size:14px;"><font color="#ffffff">{{ MSG_EMAIL_OPEN_TASK }}</font></a>
+                                </td></tr></table>{% endif %}
+                                </td>
+                                </tr>
+                                </table>
+                                </div>
+                          - repeat:
+                              for_each: "{{ smtp_recipients }}"
+                              sequence:
+                                - service: smtp.send_message
+                                  continue_on_error: true
+                                  target:
+                                    entity_id: "{{ repeat.item }}"
+                                  data:
+                                    title: >-
+                                      TITLE_PREFIX{{ MSG_EMAIL_TITLE }}
+                                    message: "{{ digest_text }}"
+                                    html: "{{ digest_html }}"
+                  - sequence:
+                      - alias: "Send new unreachable-device emails"
+                        if:
+                          - >-
+                            {{ notify_unavailable and notify_unreachable_email
+                               and smtp_recipients | length > 0 and trigger is defined
+                               and trigger.platform | default('') == 'time_pattern' }}
+                        then:
+                          - variables:
+                              new_outages: >-
+                                {#- Use half-open UTC five-minute ranges. The previous
+                                    run's snapshot of last_triggered is rounded to
+                                    the same tick boundary as trigger.now. A change
+                                    exactly on the current boundary is eligible at
+                                    the NEXT tick, never both. Missed ticks extend the
+                                    range from the previous started run. No helper
+                                    stores a durable per-device history: after HA
+                                    restarts and synthesizes unavailable states an
+                                    existing outage may be reported again. -#}
+                                {%- set previous = as_timestamp(this.attributes.last_triggered | default(none), 0)
+                                    if this is defined and this is not none else 0 -%}
+                                {%- set lower = (previous // 300) * 300 -%}
+                                {%- set upper = (as_timestamp(trigger.now) // 300) * 300 -%}
+                                {%- set ns = namespace(items=[]) -%}
+                                {%- for alert in alerts | selectattr('type', 'eq', 'unreachable') | unique(attribute='device_id') -%}
+                                  {%- set dents = device_entities(alert.device_id) -%}
+                                  {%- if dents | count > 0 and (dents | select('is_state', 'unavailable') | list | count) == dents | count -%}
+                                    {%- set latest = namespace(at=0) -%}
+                                    {%- for eid in dents -%}
+                                      {%- set entity = states[eid] -%}
+                                      {%- if entity is not none and entity is defined -%}
+                                        {%- set latest.at = [latest.at, as_timestamp(entity.last_changed, 0)] | max -%}
+                                      {%- endif -%}
+                                    {%- endfor -%}
+                                    {%- if latest.at > 0 and lower <= latest.at < upper -%}
+                                      {%- set ns.items = ns.items + [alert] -%}
+                                    {%- endif -%}
+                                  {%- endif -%}
+                                {%- endfor -%}
+                                {{ ns.items }}
+                          - if:
+                              - "{{ new_outages | length > 0 }}"
+                            then:
+                              - variables:
+                                  outage_text: |-
+                                    {{ MSG_OUTAGE_EYEBROW }} — {{ MSG_OUTAGE_TITLE }}
+                                    {{ MSG_OUTAGE_COUNT }}: {{ new_outages | length }}
+                                    {{ MSG_OUTAGE_DETECTED }}: {{ trigger.now.strftime("%Y-%m-%d %H:%M") }}
+
+                                    {% for alert in new_outages -%}
+                                    • {{ alert.device }} — {{ MSG_OUTAGE_STATUS }}
+                                    {% endfor %}
+                                    {{ MSG_OUTAGE_ACTION }}
+                                    {{ MSG_OUTAGE_INTRO }}
+                                  outage_html: >-
+                                    <div style="margin:0;padding:16px 10px;background-color:#f4f5f7;font-family:Arial,sans-serif;color:#1f2937;">
+                                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#ffffff" style="max-width:610px;margin:0 auto;border:1px solid #e5babb;border-radius:12px;background-color:#ffffff;border-collapse:separate;">
+                                    <tr><td bgcolor="#991b1b" style="padding:22px 24px;background-color:#991b1b;border-radius:11px 11px 0 0;color:#ffffff;">
+                                    <div style="font-size:12px;line-height:18px;font-weight:bold;text-transform:uppercase;letter-spacing:1.5px;color:#ffe4e6;">{{ MSG_OUTAGE_EYEBROW }}</div>
+                                    <div style="margin-top:6px;font-size:24px;line-height:30px;font-weight:bold;color:#ffffff;">{{ MSG_OUTAGE_TITLE }}</div>
+                                    </td></tr>
+                                    <tr><td style="padding:20px 24px 24px;">
+                                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="table-layout:fixed;">
+                                    <tr><td width="46%" valign="top" style="padding-right:8px;">
+                                    <div style="font-size:13px;line-height:18px;color:#475569;">{{ MSG_OUTAGE_COUNT }}</div>
+                                    <div style="margin-top:4px;font-size:28px;line-height:32px;font-weight:bold;color:#b91c1c;">{{ new_outages | length }}</div>
+                                    </td><td valign="top">
+                                    <div style="font-size:13px;line-height:18px;color:#475569;">{{ MSG_OUTAGE_DETECTED }}</div>
+                                    <div style="margin-top:6px;font-size:16px;line-height:23px;font-weight:bold;color:#1f2937;">{{ trigger.now.strftime("%Y-%m-%d %H:%M") }}</div>
+                                    </td></tr></table>
+                                    {% for alert in new_outages %}
+                                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#fff1f2" style="margin-top:14px;table-layout:fixed;background-color:#fff1f2;border-radius:6px;">
+                                    <tr><td style="padding:14px 16px;border-left:4px solid #dc2626;overflow-wrap:anywhere;word-break:break-word;">
+                                    <div style="font-size:16px;line-height:22px;font-weight:bold;color:#1f2937;">{{ alert.device | e }}</div>
+                                    <div style="margin-top:4px;font-size:14px;line-height:20px;font-weight:bold;color:#b91c1c;">{{ MSG_OUTAGE_STATUS }}</div>
+                                    </td></tr></table>
+                                    {% endfor %}
+                                    <div style="margin-top:22px;font-size:16px;line-height:22px;font-weight:bold;color:#991b1b;">{{ MSG_OUTAGE_ACTION }}</div>
+                                    <div style="margin-top:5px;font-size:15px;line-height:22px;color:#374151;">{{ MSG_OUTAGE_INTRO }}</div>
+                                    </td></tr></table></div>
+                              - repeat:
+                                  for_each: "{{ smtp_recipients }}"
+                                  sequence:
+                                    - service: smtp.send_message
+                                      continue_on_error: true
+                                      target:
+                                        entity_id: "{{ repeat.item }}"
+                                      data:
+                                        title: >-
+                                          TITLE_PREFIX{{ MSG_OUTAGE_TITLE }}
+                                        message: "{{ outage_text }}"
+                                        html: "{{ outage_html }}"
 """
 
 # ---------------------------------------------------------------------------
@@ -326,7 +422,9 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "unreachable_section": "Unreachable devices",
         "notify_unavailable": "Enable unreachable-device notifications",
-        "notify_unavailable_desc": "Receive a mobile notification when a monitored device becomes unreachable.",
+        "notify_unavailable_desc": (
+            "Monitor devices and send notifications through your selected delivery channels."
+        ),
         "watched_devices": "Devices to monitor",
         "watched_devices_desc": (
             "A device is reported unreachable when all its entities are unavailable. Select the "
@@ -341,7 +439,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "Time of the first maintenance reminder each day. Checks run every five minutes, "
             "so a start time of 6:02 AM will send the reminder at 6:05 AM."
         ),
-        "notify_email": "Email notifications",
+        "notify_email": "Send email notifications",
         "notify_email_desc": (
             "Send a summary of all due and overdue maintenance tasks by email at each scheduled "
             "reminder."
@@ -378,6 +476,18 @@ STRINGS: dict[str, dict[str, str]] = {
         "email_step_complete_desc": "Perform the maintenance",
         "email_step_reset": "RESET",
         "email_step_reset_desc": "Press the task button in Home Assistant",
+        "notify_unreachable_email": "Send email notifications",
+        "notify_unreachable_email_desc": (
+            "Email the selected recipients when monitored devices become newly unreachable. "
+            "Existing outages may alert again after a Home Assistant restart."
+        ),
+        "outage_eyebrow": "Reef Monitoring",
+        "outage_title": "Device Communication Fault",
+        "outage_count": "Affected devices",
+        "outage_detected": "Detected",
+        "outage_status": "Communication lost",
+        "outage_action": "Action required",
+        "outage_intro": "Check the affected equipment, its power supply, and network connectivity.",
     },
     "fr": {
         "name": "Surveillance maintenance récif",
@@ -409,7 +519,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "unreachable_section": "Appareils injoignables",
         "notify_unavailable": "Activer les notifications d’appareils injoignables",
         "notify_unavailable_desc": (
-            "Recevez une notification mobile lorsqu’un appareil surveillé devient injoignable."
+            "Surveille les appareils et envoie des notifications via les canaux de votre choix."
         ),
         "watched_devices": "Appareils à surveiller",
         "watched_devices_desc": (
@@ -427,7 +537,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "toutes les cinq minutes. Si vous choisissez 6 h 02, le rappel sera envoyé à 6 h "
             "05."
         ),
-        "notify_email": "Notifications par e-mail",
+        "notify_email": "Envoyer des notifications par e-mail",
         "notify_email_desc": (
             "Envoyer un récapitulatif des tâches d’entretien à faire ou en retard par e-mail à "
             "chaque rappel programmé."
@@ -464,6 +574,22 @@ STRINGS: dict[str, dict[str, str]] = {
         "email_step_complete_desc": "Effectuez l’entretien",
         "email_step_reset": "RÉINITIALISER",
         "email_step_reset_desc": "Appuyez sur le bouton de la tâche dans Home Assistant",
+        "notify_unreachable_email": "Envoyer des notifications par e-mail",
+        "notify_unreachable_email_desc": (
+            "Envoyer un e-mail aux destinataires sélectionnés lorsque des appareils surveillés "
+            "deviennent injoignables. Les pannes en cours peuvent déclencher une nouvelle alerte "
+            "après un redémarrage de Home Assistant."
+        ),
+        "outage_eyebrow": "Surveillance de l’aquarium récifal",
+        "outage_title": "Défaut de communication avec les appareils",
+        "outage_count": "Appareils concernés",
+        "outage_detected": "Détection",
+        "outage_status": "Communication interrompue",
+        "outage_action": "Action requise",
+        "outage_intro": (
+            "Vérifiez les appareils concernés, leur alimentation électrique et leur connexion "
+            "réseau."
+        ),
     },
     "de": {
         "name": "Riff-Wartungsüberwachung",
@@ -496,10 +622,7 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "unreachable_section": "Nicht erreichbare Geräte",
         "notify_unavailable": "Benachrichtigungen bei Geräteausfällen aktivieren",
-        "notify_unavailable_desc": (
-            "Erhalten Sie eine mobile Benachrichtigung, wenn ein überwachtes Gerät nicht "
-            "erreichbar ist."
-        ),
+        "notify_unavailable_desc": "Überwacht Geräte und sendet Benachrichtigungen über die ausgewählten Kanäle.",
         "watched_devices": "Zu überwachende Geräte",
         "watched_devices_desc": (
             "Ein Gerät gilt als nicht erreichbar, wenn alle seine Entitäten nicht verfügbar sind. "
@@ -516,7 +639,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "Minuten. Bei einer Startzeit von 6:02 Uhr wird die Erinnerung um 6:05 Uhr "
             "gesendet."
         ),
-        "notify_email": "E-Mail-Benachrichtigungen",
+        "notify_email": "E-Mail-Benachrichtigungen senden",
         "notify_email_desc": (
             "Zu jeder geplanten Erinnerung eine E-Mail mit allen fälligen oder überfälligen "
             "Wartungsaufgaben senden."
@@ -553,6 +676,22 @@ STRINGS: dict[str, dict[str, str]] = {
         "email_step_complete_desc": "Führen Sie die Wartung durch",
         "email_step_reset": "ZURÜCKSETZEN",
         "email_step_reset_desc": "Drücken Sie die Aufgabenschaltfläche in Home Assistant",
+        "notify_unreachable_email": "E-Mail-Benachrichtigungen senden",
+        "notify_unreachable_email_desc": (
+            "Eine E-Mail an die ausgewählten Empfänger senden, wenn überwachte Geräte nicht mehr "
+            "erreichbar sind. Bestehende Ausfälle können nach einem Neustart von Home Assistant "
+            "erneut gemeldet werden."
+        ),
+        "outage_eyebrow": "Riffaquariumüberwachung",
+        "outage_title": "Kommunikationsstörung mit Geräten",
+        "outage_count": "Betroffene Geräte",
+        "outage_detected": "Erkannt am",
+        "outage_status": "Verbindung unterbrochen",
+        "outage_action": "Handlung erforderlich",
+        "outage_intro": (
+            "Überprüfen Sie die betroffenen Geräte, ihre Stromversorgung und ihre "
+            "Netzwerkverbindung."
+        ),
     },
     "es": {
         "name": "Vigilancia de mantenimiento del arrecife",
@@ -587,8 +726,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "unreachable_section": "Dispositivos no disponibles",
         "notify_unavailable": "Activar notificaciones de dispositivos inaccesibles",
         "notify_unavailable_desc": (
-            "Recibe una notificación móvil cuando un dispositivo supervisado deje de estar "
-            "accesible."
+            "Supervisa los dispositivos y envía notificaciones por los canales seleccionados."
         ),
         "watched_devices": "Dispositivos que supervisar",
         "watched_devices_desc": (
@@ -606,7 +744,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "realizan cada cinco minutos. Si eliges las 6:02, el recordatorio se enviará a "
             "las 6:05."
         ),
-        "notify_email": "Notificaciones por correo electrónico",
+        "notify_email": "Enviar notificaciones por correo electrónico",
         "notify_email_desc": (
             "Envía un resumen de todas las tareas de mantenimiento pendientes o atrasadas por "
             "correo electrónico en cada recordatorio programado."
@@ -643,6 +781,22 @@ STRINGS: dict[str, dict[str, str]] = {
         "email_step_complete_desc": "Realice el mantenimiento",
         "email_step_reset": "REINICIAR",
         "email_step_reset_desc": "Pulse el botón de la tarea en Home Assistant",
+        "notify_unreachable_email": "Enviar notificaciones por correo electrónico",
+        "notify_unreachable_email_desc": (
+            "Envía un correo a los destinatarios seleccionados cuando los dispositivos "
+            "supervisados dejen de estar accesibles. Las interrupciones existentes pueden generar "
+            "otra alerta tras reiniciar Home Assistant."
+        ),
+        "outage_eyebrow": "Supervisión del acuario",
+        "outage_title": "Fallo de comunicación con los dispositivos",
+        "outage_count": "Dispositivos afectados",
+        "outage_detected": "Detectado",
+        "outage_status": "Comunicación perdida",
+        "outage_action": "Se requiere atención",
+        "outage_intro": (
+            "Comprueba los equipos afectados, su alimentación eléctrica y su conexión a la "
+            "red."
+        ),
     },
     "it": {
         "name": "Sorveglianza manutenzione barriera",
@@ -676,9 +830,7 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "unreachable_section": "Dispositivi irraggiungibili",
         "notify_unavailable": "Attiva le notifiche dei dispositivi irraggiungibili",
-        "notify_unavailable_desc": (
-            "Ricevi una notifica mobile quando un dispositivo monitorato diventa irraggiungibile."
-        ),
+        "notify_unavailable_desc": "Monitora i dispositivi e invia notifiche attraverso i canali selezionati.",
         "watched_devices": "Dispositivi da monitorare",
         "watched_devices_desc": (
             "Un dispositivo è considerato irraggiungibile quando tutte le sue entità non sono "
@@ -694,7 +846,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "Ora del primo promemoria di manutenzione della giornata. Il controllo avviene "
             "ogni cinque minuti. Se scegli le 6:02, il promemoria verrà inviato alle 6:05."
         ),
-        "notify_email": "Notifiche via e-mail",
+        "notify_email": "Invia notifiche via e-mail",
         "notify_email_desc": (
             "Invia via e-mail un riepilogo di tutte le attività di manutenzione in scadenza o in "
             "ritardo a ogni promemoria programmato."
@@ -731,6 +883,22 @@ STRINGS: dict[str, dict[str, str]] = {
         "email_step_complete_desc": "Eseguite la manutenzione",
         "email_step_reset": "REIMPOSTARE",
         "email_step_reset_desc": "Premete il pulsante dell’attività in Home Assistant",
+        "notify_unreachable_email": "Invia notifiche via e-mail",
+        "notify_unreachable_email_desc": (
+            "Invia un’e-mail ai destinatari selezionati quando i dispositivi monitorati diventano "
+            "irraggiungibili. Le interruzioni in corso possono generare un nuovo avviso dopo il "
+            "riavvio di Home Assistant."
+        ),
+        "outage_eyebrow": "Monitoraggio dell’acquario",
+        "outage_title": "Errore di comunicazione con i dispositivi",
+        "outage_count": "Dispositivi interessati",
+        "outage_detected": "Rilevato",
+        "outage_status": "Comunicazione interrotta",
+        "outage_action": "Intervento richiesto",
+        "outage_intro": (
+            "Controlla i dispositivi interessati, la loro alimentazione elettrica e la "
+            "connessione di rete."
+        ),
     },
     "nl": {
         "name": "Rif-onderhoudsbewaking",
@@ -761,7 +929,7 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "unreachable_section": "Onbereikbare apparaten",
         "notify_unavailable": "Meldingen over onbereikbare apparaten inschakelen",
-        "notify_unavailable_desc": "Ontvang een mobiele melding wanneer een bewaakt apparaat onbereikbaar wordt.",
+        "notify_unavailable_desc": "Bewaak apparaten en verstuur meldingen via de geselecteerde kanalen.",
         "watched_devices": "Te bewaken apparaten",
         "watched_devices_desc": (
             "Een apparaat wordt als onbereikbaar gemeld wanneer al zijn entiteiten niet "
@@ -777,7 +945,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "Tijd van de eerste onderhoudsherinnering van de dag. Er wordt elke vijf minuten "
             "gecontroleerd. Kies je 6:02 uur, dan wordt de herinnering om 6:05 uur verzonden."
         ),
-        "notify_email": "E-mailmeldingen",
+        "notify_email": "E-mailmeldingen verzenden",
         "notify_email_desc": (
             "Stuur bij elke geplande herinnering een e-mail met alle onderhoudstaken die aan de "
             "beurt of achterstallig zijn."
@@ -814,6 +982,22 @@ STRINGS: dict[str, dict[str, str]] = {
         "email_step_complete_desc": "Voer het onderhoud uit",
         "email_step_reset": "RESETTEN",
         "email_step_reset_desc": "Druk op de knop van de taak in Home Assistant",
+        "notify_unreachable_email": "E-mailmeldingen verzenden",
+        "notify_unreachable_email_desc": (
+            "Stuur een e-mail naar de geselecteerde ontvangers wanneer bewaakte apparaten "
+            "onbereikbaar worden. Bestaande storingen kunnen na een herstart van Home Assistant "
+            "opnieuw worden gemeld."
+        ),
+        "outage_eyebrow": "Aquariumbewaking",
+        "outage_title": "Communicatiestoring met apparatuur",
+        "outage_count": "Betrokken apparaten",
+        "outage_detected": "Gedetecteerd",
+        "outage_status": "Verbinding verbroken",
+        "outage_action": "Actie vereist",
+        "outage_intro": (
+            "Controleer de betrokken apparaten, hun stroomvoorziening en hun "
+            "netwerkverbinding."
+        ),
     },
     "pl": {
         "name": "Monitor konserwacji rafy",
@@ -842,9 +1026,7 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "unreachable_section": "Niedostępne urządzenia",
         "notify_unavailable": "Włącz powiadomienia o niedostępnych urządzeniach",
-        "notify_unavailable_desc": (
-            "Otrzymuj powiadomienie mobilne, gdy monitorowane urządzenie staje się niedostępne."
-        ),
+        "notify_unavailable_desc": "Monitoruje urządzenia i wysyła powiadomienia przez wybrane kanały.",
         "watched_devices": "Urządzenia do monitorowania",
         "watched_devices_desc": (
             "Urządzenie jest zgłaszane jako niedostępne, gdy wszystkie jego encje są niedostępne. "
@@ -859,7 +1041,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "Godzina pierwszego przypomnienia o konserwacji w danym dniu. Sprawdzanie odbywa "
             "się co pięć minut. Jeśli wybierzesz 6:02, przypomnienie zostanie wysłane o 6:05."
         ),
-        "notify_email": "Powiadomienia e-mail",
+        "notify_email": "Wysyłaj powiadomienia e-mail",
         "notify_email_desc": (
             "Wysyłaj e-mailem podsumowanie wszystkich zadań konserwacyjnych do wykonania lub "
             "zaległych przy każdym zaplanowanym przypomnieniu."
@@ -896,6 +1078,19 @@ STRINGS: dict[str, dict[str, str]] = {
         "email_step_complete_desc": "Wykonaj konserwację",
         "email_step_reset": "ZRESETOWAĆ",
         "email_step_reset_desc": "Naciśnij przycisk zadania w Home Assistant",
+        "notify_unreachable_email": "Wysyłaj powiadomienia e-mail",
+        "notify_unreachable_email_desc": (
+            "Wysyłaj e-mail do wybranych odbiorców, gdy monitorowane urządzenia stają się "
+            "niedostępne. Trwające awarie mogą wywołać ponowne powiadomienie po restarcie Home "
+            "Assistant."
+        ),
+        "outage_eyebrow": "Monitorowanie akwarium",
+        "outage_title": "Błąd komunikacji z urządzeniami",
+        "outage_count": "Liczba urządzeń",
+        "outage_detected": "Wykryto",
+        "outage_status": "Utracono łączność",
+        "outage_action": "Wymagane działanie",
+        "outage_intro": "Sprawdź wskazane urządzenia, ich zasilanie i połączenie z siecią.",
     },
     "pt": {
         "name": "Vigilância de manutenção do recife",
@@ -927,9 +1122,7 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "unreachable_section": "Aparelhos inacessíveis",
         "notify_unavailable": "Ativar notificações de dispositivos inacessíveis",
-        "notify_unavailable_desc": (
-            "Receba uma notificação móvel quando um dispositivo monitorizado ficar inacessível."
-        ),
+        "notify_unavailable_desc": "Monitoriza os dispositivos e envia notificações pelos canais selecionados.",
         "watched_devices": "Dispositivos a monitorizar",
         "watched_devices_desc": (
             "Um dispositivo é considerado inacessível quando todas as suas entidades estão "
@@ -945,7 +1138,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "Hora do primeiro lembrete de manutenção do dia. As verificações ocorrem a cada "
             "cinco minutos. Se escolher as 6:02, o lembrete será enviado às 6:05."
         ),
-        "notify_email": "Notificações por e-mail",
+        "notify_email": "Enviar notificações por e-mail",
         "notify_email_desc": (
             "Envia um resumo de todas as tarefas de manutenção pendentes ou atrasadas por e-mail "
             "a cada lembrete agendado."
@@ -982,6 +1175,22 @@ STRINGS: dict[str, dict[str, str]] = {
         "email_step_complete_desc": "Efetue a manutenção",
         "email_step_reset": "REINICIAR",
         "email_step_reset_desc": "Prima o botão da tarefa no Home Assistant",
+        "notify_unreachable_email": "Enviar notificações por e-mail",
+        "notify_unreachable_email_desc": (
+            "Envia um e-mail aos destinatários selecionados quando os dispositivos monitorizados "
+            "ficam inacessíveis. As falhas existentes podem gerar um novo alerta após reiniciar o "
+            "Home Assistant."
+        ),
+        "outage_eyebrow": "Monitorização do aquário",
+        "outage_title": "Falha de comunicação com os dispositivos",
+        "outage_count": "Dispositivos afetados",
+        "outage_detected": "Detetada",
+        "outage_status": "Comunicação perdida",
+        "outage_action": "Ação necessária",
+        "outage_intro": (
+            "Verifique os equipamentos afetados, a respetiva alimentação elétrica e a ligação "
+            "à rede."
+        ),
     },
 }
 
@@ -1081,6 +1290,12 @@ blueprint:
             {s["notify_unavailable_desc"]}
           default: true
           selector: {{boolean: {{}}}}
+        notify_unreachable_email:
+          name: {s["notify_unreachable_email"]}
+          description: >
+            {s["notify_unreachable_email_desc"]}
+          default: false
+          selector: {{boolean: {{}}}}
         watched_devices:
           name: {s["watched_devices"]}
           description: >
@@ -1172,6 +1387,13 @@ def render(lang: str) -> str:
         .replace("MSG_EMAIL_EYEBROW", jlit(s["email_eyebrow"]))
         .replace("MSG_EMAIL_TITLE", jlit(s["email_title"]))
         .replace("MSG_EMAIL_INTRO", jlit(s["email_intro"]))
+        .replace("MSG_OUTAGE_EYEBROW", jlit(s["outage_eyebrow"]))
+        .replace("MSG_OUTAGE_TITLE", jlit(s["outage_title"]))
+        .replace("MSG_OUTAGE_COUNT", jlit(s["outage_count"]))
+        .replace("MSG_OUTAGE_DETECTED", jlit(s["outage_detected"]))
+        .replace("MSG_OUTAGE_STATUS", jlit(s["outage_status"]))
+        .replace("MSG_OUTAGE_ACTION", jlit(s["outage_action"]))
+        .replace("MSG_OUTAGE_INTRO", jlit(s["outage_intro"]))
         .replace("TITLE_PREFIX", s["title_prefix"])
     )
     return header(lang) + body
