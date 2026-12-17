@@ -21,6 +21,13 @@ from pathlib import Path
 
 import gen_heater_test
 import gen_relay_watch
+from blueprint_lib import (
+    NOTIFY_VARIABLES,
+    notify_inputs,
+    notify_legacy_section,
+    notify_plan,
+    notify_send,
+)
 
 VERSION = "1.4.0"
 REPO = "https://github.com/Elwinmage/ha-reef-blueprints"
@@ -51,6 +58,9 @@ LANGS = ["en", "fr", "de", "es", "it", "nl", "pl", "pt"]
 #     `alert_once: true` so Android does not re-buzz after the first
 #     delivery.  iOS silently replaces the notification via the existing
 #     `tag`, so neither platform spams the user.
+#
+# Who is notified, and how, is shared with the other blueprints: see
+# blueprint_lib.py.
 # ---------------------------------------------------------------------------
 
 BODY = """
@@ -59,8 +69,7 @@ trigger:
     minutes: "/5"
 
 variables:
-  notify_devices: !input notify_devices
-  notify_channel: !input notify_channel
+NOTIFY_VARIABLES
   notify_maintenance: !input notify_maintenance
   maintenance_respect_switch: !input maintenance_respect_switch
   reminder_hours: !input reminder_hours
@@ -141,6 +150,7 @@ action:
     if:
       - "{{ alerts | length > 0 }}"
     then:
+NOTIFY_PLAN
       - repeat:
           for_each: "{{ alerts }}"
           sequence:
@@ -150,43 +160,9 @@ action:
                 # Unique tag per (device, alert type) so a new notification
                 # replaces the previous one instead of stacking.
                 notif_tag: "reef_{{ repeat.item.device }}_{{ repeat.item.type }}"
-                # Carried into the inner loop for the alert_once flag.
+                # Decides the alert_once flag when the alert is sent.
                 alert_type: "{{ repeat.item.type }}"
-            - alias: "Dispatch to each selected mobile device"
-              repeat:
-                for_each: "{{ notify_devices }}"
-                sequence:
-                  - variables:
-                      # `name`, not `name_by_user`: the notify service slug is
-                      # frozen at install time and ignores later renames in the
-                      # Home Assistant UI.
-                      mobile_slug: >-
-                        {{ (device_attr(repeat.item, 'name')
-                            or repeat.item) | slugify }}
-                  - service: "notify.mobile_app_{{ mobile_slug }}"
-                    data:
-                      title: "{{ title }}"
-                      message: "{{ message }}"
-                      data: >-
-                        {%- if alert_type == 'unreachable' -%}
-                          {{
-                            {
-                              'tag': notif_tag,
-                              'channel': notify_channel,
-                              'alert_once': true
-                            } if notify_channel else {
-                              'tag': notif_tag,
-                              'alert_once': true
-                            }
-                          }}
-                        {%- else -%}
-                          {{
-                            {
-                              'tag': notif_tag,
-                              'channel': notify_channel
-                            } if notify_channel else {'tag': notif_tag}
-                          }}
-                        {%- endif -%}
+NOTIFY_SEND
 """
 
 # ---------------------------------------------------------------------------
@@ -210,12 +186,6 @@ STRINGS: dict[str, dict[str, str]] = {
             "check cannot discover devices on its own."
         ),
         "notify_section": "Notification targets",
-        "notify_devices": "Mobile devices to notify",
-        "notify_devices_desc": (
-            "The device(s) that receive the notifications. Only phones and "
-            "tablets registered through the Home Assistant Companion app are "
-            "listed. One notification is sent per device."
-        ),
         "notify_channel": "Android channel (optional)",
         "notify_channel_desc": (
             "Channel name passed in `data.channel`, to group these "
@@ -272,12 +242,6 @@ STRINGS: dict[str, dict[str, str]] = {
             "appareils tout seul."
         ),
         "notify_section": "Destinataires des notifications",
-        "notify_devices": "Mobiles à notifier",
-        "notify_devices_desc": (
-            "Le ou les appareils qui recevront les notifications. Seuls les "
-            "téléphones et tablettes enregistrés via l'application Home "
-            "Assistant apparaissent. Une notification est envoyée par appareil."
-        ),
         "notify_channel": "Canal Android (optionnel)",
         "notify_channel_desc": (
             "Nom de canal passé dans `data.channel`, pour regrouper ces "
@@ -334,13 +298,6 @@ STRINGS: dict[str, dict[str, str]] = {
             "Entität aus, diese Prüfung kann Geräte daher nicht selbst finden."
         ),
         "notify_section": "Benachrichtigungsziele",
-        "notify_devices": "Zu benachrichtigende Mobilgeräte",
-        "notify_devices_desc": (
-            "Die Geräte, die die Benachrichtigungen erhalten. Es werden nur "
-            "Telefone und Tablets angezeigt, die über die Home Assistant "
-            "Companion App registriert sind. Pro Gerät wird eine "
-            "Benachrichtigung gesendet."
-        ),
         "notify_channel": "Android-Kanal (optional)",
         "notify_channel_desc": (
             "In `data.channel` übergebener Kanalname, um diese "
@@ -400,12 +357,6 @@ STRINGS: dict[str, dict[str, str]] = {
             "disponible, así que esta comprobación no puede descubrirlos sola."
         ),
         "notify_section": "Destinatarios de las notificaciones",
-        "notify_devices": "Móviles a notificar",
-        "notify_devices_desc": (
-            "Los dispositivos que recibirán las notificaciones. Solo aparecen "
-            "los teléfonos y tabletas registrados con la app Home Assistant. Se "
-            "envía una notificación por dispositivo."
-        ),
         "notify_channel": "Canal de Android (opcional)",
         "notify_channel_desc": (
             "Nombre de canal pasado en `data.channel`, para agrupar estas "
@@ -462,12 +413,6 @@ STRINGS: dict[str, dict[str, str]] = {
             "scoprirli da solo."
         ),
         "notify_section": "Destinatari delle notifiche",
-        "notify_devices": "Dispositivi mobili da notificare",
-        "notify_devices_desc": (
-            "I dispositivi che riceveranno le notifiche. Compaiono solo "
-            "telefoni e tablet registrati tramite l'app Home Assistant. Viene "
-            "inviata una notifica per dispositivo."
-        ),
         "notify_channel": "Canale Android (facoltativo)",
         "notify_channel_desc": (
             "Nome del canale passato in `data.channel`, per raggruppare queste "
@@ -526,13 +471,6 @@ STRINGS: dict[str, dict[str, str]] = {
             "ontdekken."
         ),
         "notify_section": "Ontvangers van meldingen",
-        "notify_devices": "Te waarschuwen mobiele apparaten",
-        "notify_devices_desc": (
-            "De apparaten die de meldingen ontvangen. Alleen telefoons en "
-            "tablets die via de Home Assistant Companion-app zijn "
-            "geregistreerd verschijnen hier. Er wordt één melding per apparaat "
-            "verstuurd."
-        ),
         "notify_channel": "Android-kanaal (optioneel)",
         "notify_channel_desc": (
             "Kanaalnaam die in `data.channel` wordt meegegeven, om deze "
@@ -589,12 +527,6 @@ STRINGS: dict[str, dict[str, str]] = {
             "potrafi sama ich odnaleźć."
         ),
         "notify_section": "Odbiorcy powiadomień",
-        "notify_devices": "Urządzenia mobilne do powiadomienia",
-        "notify_devices_desc": (
-            "Urządzenia, które otrzymają powiadomienia. Wyświetlane są tylko "
-            "telefony i tablety zarejestrowane w aplikacji Home Assistant. Na "
-            "każde urządzenie wysyłane jest jedno powiadomienie."
-        ),
         "notify_channel": "Kanał Androida (opcjonalnie)",
         "notify_channel_desc": (
             "Nazwa kanału przekazywana w `data.channel`, aby zgrupować te "
@@ -651,12 +583,6 @@ STRINGS: dict[str, dict[str, str]] = {
             "sozinha."
         ),
         "notify_section": "Destinatários das notificações",
-        "notify_devices": "Telemóveis a notificar",
-        "notify_devices_desc": (
-            "Os aparelhos que receberão as notificações. Só aparecem telemóveis "
-            "e tablets registados através da aplicação Home Assistant. É "
-            "enviada uma notificação por aparelho."
-        ),
         "notify_channel": "Canal Android (opcional)",
         "notify_channel_desc": (
             "Nome do canal passado em `data.channel`, para agrupar estas "
@@ -715,14 +641,7 @@ blueprint:
       name: {s["notify_section"]}
       icon: mdi:bell-outline
       input:
-        notify_devices:
-          name: {s["notify_devices"]}
-          description: >
-            {s["notify_devices_desc"]}
-          selector:
-            device:
-              integration: mobile_app
-              multiple: true
+{notify_inputs(lang)}
         notify_channel:
           name: {s["notify_channel"]}
           description: >
@@ -775,7 +694,8 @@ blueprint:
           selector:
             device:
               multiple: true
-"""
+
+{notify_legacy_section(lang)}"""
 
 
 def render(lang: str) -> str:
@@ -807,7 +727,22 @@ def render(lang: str) -> str:
 
     combined = f"({due_today} if dl == 0 else {overdue})"
     body = (
-        BODY.replace("MSG_OVERDUE", combined)
+        BODY.replace("NOTIFY_VARIABLES", NOTIFY_VARIABLES)
+        .replace("NOTIFY_PLAN", notify_plan(6, lang))
+        .replace(
+            "NOTIFY_SEND",
+            notify_send(
+                12,
+                title="{{ title }}",
+                message="{{ message }}",
+                # alert_once: an unreachable device is reported at every run.
+                extra=(
+                    "({'tag': notif_tag, 'alert_once': true}\n"
+                    "   if alert_type == 'unreachable' else {'tag': notif_tag})"
+                ),
+            ),
+        )
+        .replace("MSG_OVERDUE", combined)
         .replace("MSG_UNREACHABLE", f"'{s['msg_unreachable']}'")
         .replace("TITLE_PREFIX", s["title_prefix"])
     )

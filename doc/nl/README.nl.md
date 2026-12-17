@@ -162,7 +162,10 @@ Verwarmingen die na een herstart van Home Assistant uit zijn gebleven, gaan twee
 ## Goed om te weten
 
 - De automatisering draait elke 5 minuten. Ze doorzoekt alleen het `button`-domein, dus de kosten groeien niet mee met de omvang van uw installatie.
-- Eén melding per mobiel apparaat, getagd per apparaat en type melding: een nieuwe melding vervangt de vorige in plaats van zich op te stapelen.
+- Ontvangers zijn notify-entiteiten: een telefoon, een als helper aangemaakte meldingsgroep of elke andere notify-entiteit. Op naam ingevoerde notify-acties worden ook aanvaard, voor een groep uit `configuration.yaml`. Zet uw telefoons in een groep en kies de groep: de dag dat u van telefoon wisselt, past u de groep aan en volgen alle automatiseringen.
+- De vroegere apparaatkeuze werkt nog, zodat bestaande automatiseringen blijven melden, maar is verouderd: kies uw telefoons bij de ontvangers en maak ze leeg. Ze verdwijnt in een latere versie.
+- Een telefoon wordt bereikt via zijn actie `notify.mobile_app_*`, die Home Assistant bij het opstarten registreert: herstart Home Assistant één keer nadat u een telefoon hebt toegevoegd of in de app hebt hernoemd. Een ontvanger die niet meer bestaat wordt overgeslagen en gemeld in een blijvende melding.
+- Op een telefoon is een melding getagd per apparaat en type melding: een nieuwe melding vervangt de vorige in plaats van zich op te stapelen. De andere notify-entiteiten krijgen de titel en het bericht.
 - Onderhoudsmeldingen worden opnieuw verstuurd met een instelbaar interval (1–24 u, standaard 4 u). Meldingen van onbereikbare apparaten worden slechts één keer verzonden (`alert_once`).
 - Het Android-kanaalveld wordt door iOS genegeerd. Laat het staan als u alleen iPhones gebruikt.
 

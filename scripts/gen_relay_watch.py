@@ -10,7 +10,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from blueprint_lib import METER_LOOKUP
+from blueprint_lib import (
+    METER_LOOKUP,
+    NOTIFY_VARIABLES,
+    notify_inputs,
+    notify_legacy_section,
+    notify_plan,
+    notify_send,
+)
 
 REPO = "https://github.com/Elwinmage/ha-reef-blueprints"
 SLUG = "reef_relay_watch"
@@ -40,8 +47,7 @@ variables:
   relays: !input relays
   power_threshold: !input power_threshold
   grace_minutes: !input grace_minutes
-  notify_devices: !input notify_devices
-  notify_channel: !input notify_channel
+NOTIFY_VARIABLES
 
 action:
   - alias: "Find the relays that are off but still draw power"
@@ -71,6 +77,8 @@ METER_LOOKUP
         {%- endfor -%}
         {{ ns.items }}
 
+NOTIFY_PLAN
+
   - alias: "Notify for each relay"
     repeat:
       for_each: "{{ alerts }}"
@@ -78,34 +86,7 @@ METER_LOOKUP
         - variables:
             relay: "{{ repeat.item.relay }}"
             message: "MSG_STILL_DRAWING"
-        - alias: "Dispatch to each selected mobile device"
-          repeat:
-            for_each: "{{ notify_devices }}"
-            sequence:
-              - variables:
-                  # `name`, not `name_by_user`: the notify service slug is
-                  # frozen at install time and ignores later renames in the UI.
-                  mobile_slug: >-
-                    {{ (device_attr(repeat.item, 'name')
-                        or repeat.item) | slugify }}
-              - service: "notify.mobile_app_{{ mobile_slug }}"
-                continue_on_error: true
-                data:
-                  title: "TITLE_TEXT"
-                  message: "{{ message }}"
-                  # alert_once: the check repeats every five minutes for as
-                  # long as the fault lasts, the phone should buzz only once.
-                  data: >-
-                    {{
-                      {
-                        'tag': 'reef_relay_' ~ relay,
-                        'channel': notify_channel,
-                        'alert_once': true
-                      } if notify_channel else {
-                        'tag': 'reef_relay_' ~ relay,
-                        'alert_once': true
-                      }
-                    }}
+NOTIFY_SEND
 """
 
 STRINGS: dict[str, dict[str, str]] = {
@@ -122,8 +103,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "grace_minutes": "Delay after switching off",
         "grace_minutes_desc": "Time left to the meter to catch up after the relay opens. The RS Power refreshes once a minute, so keep at least 3 minutes.",
         "sec_notify": "Notifications",
-        "notify_devices": "Mobile devices to notify",
-        "notify_devices_desc": "Only phones and tablets registered through the Home Assistant app are listed.",
         "notify_channel": "Android channel (optional)",
         "notify_channel_desc": "Channel name passed in `data.channel`. Leave empty for the default channel. iOS ignores this field.",
         "title": "Reef — relay",
@@ -142,8 +121,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "grace_minutes": "Délai après la coupure",
         "grace_minutes_desc": "Temps laissé au compteur pour se mettre à jour après l'ouverture du relais. Le RS Power se rafraîchit une fois par minute : gardez au moins 3 minutes.",
         "sec_notify": "Notifications",
-        "notify_devices": "Mobiles à notifier",
-        "notify_devices_desc": "Seuls les téléphones et tablettes enregistrés via l'application Home Assistant apparaissent.",
         "notify_channel": "Canal Android (optionnel)",
         "notify_channel_desc": "Nom de canal passé dans `data.channel`. Laissez vide pour le canal par défaut. iOS ignore ce champ.",
         "title": "Récif — relais",
@@ -162,8 +139,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "grace_minutes": "Verzögerung nach dem Abschalten",
         "grace_minutes_desc": "Zeit, die der Zähler nach dem Öffnen des Relais zum Aktualisieren bekommt. Das RS Power aktualisiert einmal pro Minute: mindestens 3 Minuten beibehalten.",
         "sec_notify": "Benachrichtigungen",
-        "notify_devices": "Zu benachrichtigende Mobilgeräte",
-        "notify_devices_desc": "Es werden nur über die Home-Assistant-App registrierte Telefone und Tablets angezeigt.",
         "notify_channel": "Android-Kanal (optional)",
         "notify_channel_desc": "Kanalname für `data.channel`. Für den Standardkanal leer lassen. iOS ignoriert dieses Feld.",
         "title": "Riff — Relais",
@@ -182,8 +157,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "grace_minutes": "Retardo tras el apagado",
         "grace_minutes_desc": "Tiempo que se deja al medidor para actualizarse tras abrirse el relé. El RS Power se actualiza una vez por minuto: mantenga al menos 3 minutos.",
         "sec_notify": "Notificaciones",
-        "notify_devices": "Móviles a notificar",
-        "notify_devices_desc": "Solo aparecen los teléfonos y tabletas registrados con la aplicación Home Assistant.",
         "notify_channel": "Canal Android (opcional)",
         "notify_channel_desc": "Nombre de canal enviado en `data.channel`. Déjelo vacío para el canal predeterminado. iOS ignora este campo.",
         "title": "Arrecife — relé",
@@ -202,8 +175,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "grace_minutes": "Ritardo dopo lo spegnimento",
         "grace_minutes_desc": "Tempo lasciato al misuratore per aggiornarsi dopo l'apertura del relè. L'RS Power si aggiorna una volta al minuto: mantenete almeno 3 minuti.",
         "sec_notify": "Notifiche",
-        "notify_devices": "Dispositivi mobili da avvisare",
-        "notify_devices_desc": "Compaiono solo telefoni e tablet registrati tramite l'app Home Assistant.",
         "notify_channel": "Canale Android (opzionale)",
         "notify_channel_desc": "Nome del canale passato in `data.channel`. Lasciate vuoto per il canale predefinito. iOS ignora questo campo.",
         "title": "Reef — relè",
@@ -222,8 +193,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "grace_minutes": "Vertraging na uitschakelen",
         "grace_minutes_desc": "Tijd voor de meter om bij te werken nadat het relais opent. De RS Power ververst eens per minuut: houd minstens 3 minuten aan.",
         "sec_notify": "Meldingen",
-        "notify_devices": "Mobiele apparaten voor meldingen",
-        "notify_devices_desc": "Alleen telefoons en tablets die via de Home Assistant-app zijn geregistreerd, staan in de lijst.",
         "notify_channel": "Android-kanaal (optioneel)",
         "notify_channel_desc": "Kanaalnaam voor `data.channel`. Laat leeg voor het standaardkanaal. iOS negeert dit veld.",
         "title": "Rif — relais",
@@ -242,8 +211,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "grace_minutes": "Opóźnienie po wyłączeniu",
         "grace_minutes_desc": "Czas na aktualizację licznika po otwarciu przekaźnika. RS Power odświeża się raz na minutę: zachowaj co najmniej 3 minuty.",
         "sec_notify": "Powiadomienia",
-        "notify_devices": "Urządzenia mobilne do powiadamiania",
-        "notify_devices_desc": "Na liście są tylko telefony i tablety zarejestrowane przez aplikację Home Assistant.",
         "notify_channel": "Kanał Android (opcjonalnie)",
         "notify_channel_desc": "Nazwa kanału przekazywana w `data.channel`. Pozostaw puste dla kanału domyślnego. iOS ignoruje to pole.",
         "title": "Rafa — przekaźnik",
@@ -262,8 +229,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "grace_minutes": "Atraso após desligar",
         "grace_minutes_desc": "Tempo dado ao medidor para se atualizar após a abertura do relé. O RS Power atualiza uma vez por minuto: mantenha pelo menos 3 minutos.",
         "sec_notify": "Notificações",
-        "notify_devices": "Dispositivos móveis a notificar",
-        "notify_devices_desc": "Só aparecem os telemóveis e tablets registados através da aplicação Home Assistant.",
         "notify_channel": "Canal Android (opcional)",
         "notify_channel_desc": "Nome do canal enviado em `data.channel`. Deixe vazio para o canal predefinido. O iOS ignora este campo.",
         "title": "Recife — relé",
@@ -335,14 +300,7 @@ blueprint:
       name: {s["sec_notify"]}
       icon: mdi:bell-outline
       input:
-        notify_devices:
-          name: {s["notify_devices"]}
-          description: >
-            {s["notify_devices_desc"]}
-          selector:
-            device:
-              integration: mobile_app
-              multiple: true
+{notify_inputs(lang)}
         notify_channel:
           name: {s["notify_channel"]}
           description: >
@@ -350,7 +308,8 @@ blueprint:
           default: "Reef"
           selector:
             text:
-"""
+
+{notify_legacy_section(lang)}"""
 
 
 def render(lang: str, version: str) -> str:
@@ -363,6 +322,19 @@ def render(lang: str, version: str) -> str:
     )
     body = (
         BODY.replace("METER_LOOKUP", METER_LOOKUP)
+        .replace("NOTIFY_VARIABLES", NOTIFY_VARIABLES)
+        .replace("NOTIFY_PLAN", notify_plan(2, lang))
+        .replace(
+            "NOTIFY_SEND",
+            notify_send(
+                8,
+                title="TITLE_TEXT",
+                message="{{ message }}",
+                # alert_once: the check repeats every five minutes for as long
+                # as the fault lasts, the phone should buzz only once.
+                extra="{'tag': 'reef_relay_' ~ relay, 'alert_once': true}",
+            ),
+        )
         .replace("MSG_STILL_DRAWING", message)
         .replace("TITLE_TEXT", s["title"])
     )

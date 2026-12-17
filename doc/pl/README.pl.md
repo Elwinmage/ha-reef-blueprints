@@ -162,7 +162,10 @@ Grzałki wyłączone po restarcie Home Assistant są włączane dwie minuty po u
 ## Warto wiedzieć
 
 - Automatyzacja uruchamia się co 5 minut. Przeszukuje wyłącznie domenę `button`, więc koszt nie rośnie wraz z rozmiarem instalacji.
-- Jedno powiadomienie na urządzenie mobilne, tagowane według urządzenia i typu alertu: nowy alert zastępuje poprzedni zamiast się nawarstwiać.
+- Odbiorcami są encje notify: telefon, grupa powiadomień utworzona jako pomocnik lub dowolna inna encja notify. Przyjmowane są też akcje notify wpisane z nazwy, dla grupy zadeklarowanej w `configuration.yaml`. Umieść telefony w grupie i wybierz grupę: w dniu zmiany telefonu zmieniasz grupę, a wszystkie automatyzacje podążają za nią.
+- Dawny selektor urządzeń nadal działa, aby utworzone wcześniej automatyzacje dalej powiadamiały, ale jest przestarzały: wybierz telefony w odbiorcach i opróżnij go. Zniknie w jednej z kolejnych wersji.
+- Do telefonu trafia się przez jego akcję `notify.mobile_app_*`, którą Home Assistant rejestruje przy starcie: uruchom Home Assistant ponownie raz po dodaniu telefonu lub zmianie jego nazwy w aplikacji. Odbiorca, który już nie istnieje, jest pomijany i zgłaszany w trwałym powiadomieniu.
+- Na telefonie powiadomienie jest tagowane według urządzenia i typu alertu: nowy alert zastępuje poprzedni zamiast się nawarstwiać. Pozostałe encje notify otrzymują tytuł i treść.
 - Alerty konserwacji są powtarzane w konfigurowalnym interwale (1–24 godz., domyślnie 4 godz.). Alerty niedostępnych urządzeń są wysyłane tylko raz (`alert_once`).
 - Pole kanału Androida jest ignorowane przez iOS. Zostaw je bez zmian, jeśli używasz tylko iPhone'ów.
 

@@ -162,7 +162,10 @@ Nach einem Neustart von Home Assistant ausgeschaltet gebliebene Heizungen werden
 ## Gut zu wissen
 
 - Die Automatisierung läuft alle 5 Minuten. Sie durchsucht nur die `button`-Domäne, der Aufwand wächst also nicht mit der Größe Ihrer Installation.
-- Eine Benachrichtigung je Mobilgerät, markiert nach Gerät und Meldungstyp: eine neue Meldung ersetzt die vorige, statt sich zu stapeln.
+- Empfänger sind notify-Entitäten: ein Telefon, eine als Helfer angelegte Benachrichtigungsgruppe oder jede andere notify-Entität. Mit Namen eingegebene Notify-Aktionen werden ebenfalls akzeptiert, für eine in `configuration.yaml` definierte Gruppe. Legen Sie Ihre Telefone in eine Gruppe und wählen Sie die Gruppe: beim Telefonwechsel ändern Sie die Gruppe, und alle Automatisierungen folgen.
+- Die frühere Geräteauswahl funktioniert weiterhin, damit bestehende Automatisierungen weiter benachrichtigen, ist aber veraltet: wählen Sie Ihre Telefone bei den Empfängern und leeren Sie sie. Sie entfällt in einer späteren Version.
+- Ein Telefon wird über seine Aktion `notify.mobile_app_*` erreicht, die Home Assistant beim Start registriert: starten Sie Home Assistant einmal neu, nachdem Sie ein Telefon hinzugefügt oder in der App umbenannt haben. Ein nicht mehr vorhandener Empfänger wird ausgelassen und in einer dauerhaften Benachrichtigung gemeldet.
+- Auf einem Telefon wird eine Benachrichtigung nach Gerät und Meldungstyp markiert: eine neue Meldung ersetzt die vorige, statt sich zu stapeln. Die anderen notify-Entitäten erhalten Titel und Nachricht.
 - Wartungsmeldungen werden in einem einstellbaren Intervall (1–24 h, Standard 4 h) erneut gesendet. Meldungen nicht erreichbarer Geräte werden nur einmal gesendet (`alert_once`).
 - Das Android-Kanal-Feld wird von iOS ignoriert. Lassen Sie es unverändert, wenn Sie nur iPhones nutzen.
 

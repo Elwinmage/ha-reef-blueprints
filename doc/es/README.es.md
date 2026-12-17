@@ -162,7 +162,10 @@ Los calentadores que quedan apagados tras un reinicio de Home Assistant se encie
 ## Conviene saber
 
 - La automatización se ejecuta cada 5 minutos. Solo recorre el dominio `button`, así que el coste no crece con el tamaño de su instalación.
-- Una notificación por móvil, etiquetada por dispositivo y tipo de aviso: un aviso nuevo sustituye al anterior en lugar de apilarse.
+- Los destinatarios son entidades notify: un teléfono, un grupo de notificación creado como ayudante o cualquier otra entidad notify. También se aceptan acciones notify escritas por su nombre, para un grupo declarado en `configuration.yaml`. Ponga sus teléfonos en un grupo y elija el grupo: el día que cambie de teléfono, modifica el grupo y todas las automatizaciones lo siguen.
+- El antiguo selector de dispositivos sigue funcionando, para que las automatizaciones ya creadas sigan avisando, pero está obsoleto: elija sus teléfonos en los destinatarios y vacíelo. Desaparecerá en una versión posterior.
+- A un teléfono se llega por su acción `notify.mobile_app_*`, que Home Assistant registra al arrancar: reinicie Home Assistant una vez después de añadir un teléfono o de renombrarlo en la app. Un destinatario que ya no existe se omite y se señala en una notificación persistente.
+- En un teléfono, una notificación va etiquetada por dispositivo y tipo de aviso: un aviso nuevo sustituye al anterior en lugar de apilarse. Las demás entidades notify reciben el título y el mensaje.
 - Las alertas de mantenimiento se reenvían a un intervalo configurable (1–24 h, por defecto 4 h). Las alertas de dispositivos no disponibles se envían una sola vez (`alert_once`).
 - El campo de canal Android lo ignora iOS. Déjelo tal cual si solo usa iPhone.
 

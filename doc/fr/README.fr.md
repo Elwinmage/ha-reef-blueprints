@@ -162,7 +162,10 @@ Les chauffages restés coupés après un redémarrage de Home Assistant sont ral
 ## Bon à savoir
 
 - L'automatisation tourne toutes les 5 minutes. Elle ne balaie que le domaine `button`, son coût ne croît donc pas avec la taille de votre installation.
-- Une notification par mobile, étiquetée par appareil et par type d'alerte : une nouvelle alerte remplace la précédente au lieu de s'empiler.
+- Les destinataires sont des entités notify : un téléphone, un groupe de notification créé comme entrée, ou toute autre entité notify. Les actions notify saisies par leur nom sont acceptées aussi, pour un groupe déclaré dans `configuration.yaml`. Mettez vos téléphones dans un groupe et choisissez le groupe : le jour où vous changez de téléphone, vous modifiez le groupe et toutes les automatisations suivent.
+- L'ancien sélecteur d'appareils fonctionne toujours, pour que les automatisations déjà créées continuent de notifier, mais il est obsolète : choisissez vos téléphones dans les destinataires et videz-le. Il disparaîtra dans une prochaine version.
+- Un téléphone est joint par son action `notify.mobile_app_*`, que Home Assistant enregistre à son démarrage : redémarrez Home Assistant une fois après avoir ajouté un téléphone ou l'avoir renommé dans l'application. Un destinataire qui n'existe plus est écarté et signalé par une notification persistante.
+- Sur un téléphone, une notification est étiquetée par appareil et par type d'alerte : une nouvelle alerte remplace la précédente au lieu de s'empiler. Les autres entités notify reçoivent le titre et le message.
 - Les alertes de maintenance sont renvoyées à un intervalle configurable (1–24 h, défaut 4 h). Les alertes d'appareils injoignables ne sont envoyées qu'une seule fois (`alert_once`).
 - Le champ canal Android est ignoré par iOS. Laissez-le tel quel si vous n'utilisez que des iPhone.
 

@@ -117,10 +117,10 @@ T: dict[str, dict[str, str]] = {
             "domain only, so the cost does not grow with the size of your "
             "installation."
         ),
-        "note_tag": (
-            "One notification per mobile device, tagged per device and alert "
-            "type: a new alert replaces the previous one instead of stacking."
-        ),
+        "note_recipients": "Recipients are notify entities: a phone, a notify group made as a helper, or any other notify entity. Notify actions typed by name are accepted too, for a group declared in `configuration.yaml`. Put your phones in a group and pick the group: the day you change phone, you edit the group and every automation follows.",
+        "note_deprecated": "The former device picker still works, so automations made before keep notifying, but it is deprecated: pick your phones in the recipients and empty it. It will go away in a later version.",
+        "note_restart": "A phone is reached through its `notify.mobile_app_*` action, which Home Assistant registers when it starts: restart Home Assistant once after adding a phone or renaming it in the app. A recipient that no longer exists is left out and reported in a persistent notification.",
+        "note_tag": "On a phone, a notification is tagged per device and alert type: a new alert replaces the previous one instead of stacking. The other notify entities receive the title and the message.",
         "note_throttle": (
             "Maintenance alerts are re-sent at a configurable interval "
             "(1–24 h, default 4 h). Unreachable-device alerts are sent once "
@@ -212,11 +212,10 @@ T: dict[str, dict[str, str]] = {
             "le domaine `button`, son coût ne croît donc pas avec la taille de "
             "votre installation."
         ),
-        "note_tag": (
-            "Une notification par mobile, étiquetée par appareil et par type "
-            "d'alerte : une nouvelle alerte remplace la précédente au lieu de "
-            "s'empiler."
-        ),
+        "note_recipients": "Les destinataires sont des entités notify : un téléphone, un groupe de notification créé comme entrée, ou toute autre entité notify. Les actions notify saisies par leur nom sont acceptées aussi, pour un groupe déclaré dans `configuration.yaml`. Mettez vos téléphones dans un groupe et choisissez le groupe : le jour où vous changez de téléphone, vous modifiez le groupe et toutes les automatisations suivent.",
+        "note_deprecated": "L'ancien sélecteur d'appareils fonctionne toujours, pour que les automatisations déjà créées continuent de notifier, mais il est obsolète : choisissez vos téléphones dans les destinataires et videz-le. Il disparaîtra dans une prochaine version.",
+        "note_restart": "Un téléphone est joint par son action `notify.mobile_app_*`, que Home Assistant enregistre à son démarrage : redémarrez Home Assistant une fois après avoir ajouté un téléphone ou l'avoir renommé dans l'application. Un destinataire qui n'existe plus est écarté et signalé par une notification persistante.",
+        "note_tag": "Sur un téléphone, une notification est étiquetée par appareil et par type d'alerte : une nouvelle alerte remplace la précédente au lieu de s'empiler. Les autres entités notify reçoivent le titre et le message.",
         "note_throttle": (
             "Les alertes de maintenance sont renvoyées à un intervalle "
             "configurable (1–24 h, défaut 4 h). Les alertes d'appareils "
@@ -311,11 +310,10 @@ T: dict[str, dict[str, str]] = {
             "`button`-Domäne, der Aufwand wächst also nicht mit der Größe "
             "Ihrer Installation."
         ),
-        "note_tag": (
-            "Eine Benachrichtigung je Mobilgerät, markiert nach Gerät und "
-            "Meldungstyp: eine neue Meldung ersetzt die vorige, statt sich zu "
-            "stapeln."
-        ),
+        "note_recipients": "Empfänger sind notify-Entitäten: ein Telefon, eine als Helfer angelegte Benachrichtigungsgruppe oder jede andere notify-Entität. Mit Namen eingegebene Notify-Aktionen werden ebenfalls akzeptiert, für eine in `configuration.yaml` definierte Gruppe. Legen Sie Ihre Telefone in eine Gruppe und wählen Sie die Gruppe: beim Telefonwechsel ändern Sie die Gruppe, und alle Automatisierungen folgen.",
+        "note_deprecated": "Die frühere Geräteauswahl funktioniert weiterhin, damit bestehende Automatisierungen weiter benachrichtigen, ist aber veraltet: wählen Sie Ihre Telefone bei den Empfängern und leeren Sie sie. Sie entfällt in einer späteren Version.",
+        "note_restart": "Ein Telefon wird über seine Aktion `notify.mobile_app_*` erreicht, die Home Assistant beim Start registriert: starten Sie Home Assistant einmal neu, nachdem Sie ein Telefon hinzugefügt oder in der App umbenannt haben. Ein nicht mehr vorhandener Empfänger wird ausgelassen und in einer dauerhaften Benachrichtigung gemeldet.",
+        "note_tag": "Auf einem Telefon wird eine Benachrichtigung nach Gerät und Meldungstyp markiert: eine neue Meldung ersetzt die vorige, statt sich zu stapeln. Die anderen notify-Entitäten erhalten Titel und Nachricht.",
         "note_throttle": (
             "Wartungsmeldungen werden in einem einstellbaren Intervall "
             "(1–24 h, Standard 4 h) erneut gesendet. Meldungen nicht "
@@ -408,11 +406,10 @@ T: dict[str, dict[str, str]] = {
             "dominio `button`, así que el coste no crece con el tamaño de su "
             "instalación."
         ),
-        "note_tag": (
-            "Una notificación por móvil, etiquetada por dispositivo y tipo de "
-            "aviso: un aviso nuevo sustituye al anterior en lugar de "
-            "apilarse."
-        ),
+        "note_recipients": "Los destinatarios son entidades notify: un teléfono, un grupo de notificación creado como ayudante o cualquier otra entidad notify. También se aceptan acciones notify escritas por su nombre, para un grupo declarado en `configuration.yaml`. Ponga sus teléfonos en un grupo y elija el grupo: el día que cambie de teléfono, modifica el grupo y todas las automatizaciones lo siguen.",
+        "note_deprecated": "El antiguo selector de dispositivos sigue funcionando, para que las automatizaciones ya creadas sigan avisando, pero está obsoleto: elija sus teléfonos en los destinatarios y vacíelo. Desaparecerá en una versión posterior.",
+        "note_restart": "A un teléfono se llega por su acción `notify.mobile_app_*`, que Home Assistant registra al arrancar: reinicie Home Assistant una vez después de añadir un teléfono o de renombrarlo en la app. Un destinatario que ya no existe se omite y se señala en una notificación persistente.",
+        "note_tag": "En un teléfono, una notificación va etiquetada por dispositivo y tipo de aviso: un aviso nuevo sustituye al anterior en lugar de apilarse. Las demás entidades notify reciben el título y el mensaje.",
         "note_throttle": (
             "Las alertas de mantenimiento se reenvían a un intervalo "
             "configurable (1–24 h, por defecto 4 h). Las alertas de "
@@ -505,11 +502,10 @@ T: dict[str, dict[str, str]] = {
             "`button`, quindi il costo non cresce con la dimensione della "
             "vostra installazione."
         ),
-        "note_tag": (
-            "Una notifica per dispositivo mobile, etichettata per dispositivo "
-            "e tipo di avviso: un nuovo avviso sostituisce il precedente "
-            "invece di accumularsi."
-        ),
+        "note_recipients": "I destinatari sono entità notify: un telefono, un gruppo di notifica creato come aiutante o qualsiasi altra entità notify. Sono accettate anche le azioni notify indicate per nome, per un gruppo dichiarato in `configuration.yaml`. Mettete i telefoni in un gruppo e scegliete il gruppo: il giorno in cui cambiate telefono, modificate il gruppo e tutte le automazioni seguono.",
+        "note_deprecated": "Il vecchio selettore di dispositivi funziona ancora, perché le automazioni già create continuino ad avvisare, ma è obsoleto: scegliete i telefoni nei destinatari e svuotatelo. Sparirà in una versione successiva.",
+        "note_restart": "Un telefono viene raggiunto tramite la sua azione `notify.mobile_app_*`, che Home Assistant registra all'avvio: riavviate Home Assistant una volta dopo aver aggiunto un telefono o averlo rinominato nell'app. Un destinatario che non esiste più viene escluso e segnalato in una notifica persistente.",
+        "note_tag": "Su un telefono, una notifica è etichettata per dispositivo e tipo di avviso: un nuovo avviso sostituisce il precedente invece di accumularsi. Le altre entità notify ricevono titolo e messaggio.",
         "note_throttle": (
             "Le notifiche di manutenzione vengono reinviate a un "
             "intervallo configurabile (1–24 h, predefinito 4 h). Le "
@@ -602,11 +598,10 @@ T: dict[str, dict[str, str]] = {
             "`button`-domein, dus de kosten groeien niet mee met de omvang van "
             "uw installatie."
         ),
-        "note_tag": (
-            "Eén melding per mobiel apparaat, getagd per apparaat en type "
-            "melding: een nieuwe melding vervangt de vorige in plaats van zich "
-            "op te stapelen."
-        ),
+        "note_recipients": "Ontvangers zijn notify-entiteiten: een telefoon, een als helper aangemaakte meldingsgroep of elke andere notify-entiteit. Op naam ingevoerde notify-acties worden ook aanvaard, voor een groep uit `configuration.yaml`. Zet uw telefoons in een groep en kies de groep: de dag dat u van telefoon wisselt, past u de groep aan en volgen alle automatiseringen.",
+        "note_deprecated": "De vroegere apparaatkeuze werkt nog, zodat bestaande automatiseringen blijven melden, maar is verouderd: kies uw telefoons bij de ontvangers en maak ze leeg. Ze verdwijnt in een latere versie.",
+        "note_restart": "Een telefoon wordt bereikt via zijn actie `notify.mobile_app_*`, die Home Assistant bij het opstarten registreert: herstart Home Assistant één keer nadat u een telefoon hebt toegevoegd of in de app hebt hernoemd. Een ontvanger die niet meer bestaat wordt overgeslagen en gemeld in een blijvende melding.",
+        "note_tag": "Op een telefoon is een melding getagd per apparaat en type melding: een nieuwe melding vervangt de vorige in plaats van zich op te stapelen. De andere notify-entiteiten krijgen de titel en het bericht.",
         "note_throttle": (
             "Onderhoudsmeldingen worden opnieuw verstuurd met een "
             "instelbaar interval (1–24 u, standaard 4 u). Meldingen "
@@ -698,11 +693,10 @@ T: dict[str, dict[str, str]] = {
             "domenę `button`, więc koszt nie rośnie wraz z rozmiarem "
             "instalacji."
         ),
-        "note_tag": (
-            "Jedno powiadomienie na urządzenie mobilne, tagowane według "
-            "urządzenia i typu alertu: nowy alert zastępuje poprzedni zamiast "
-            "się nawarstwiać."
-        ),
+        "note_recipients": "Odbiorcami są encje notify: telefon, grupa powiadomień utworzona jako pomocnik lub dowolna inna encja notify. Przyjmowane są też akcje notify wpisane z nazwy, dla grupy zadeklarowanej w `configuration.yaml`. Umieść telefony w grupie i wybierz grupę: w dniu zmiany telefonu zmieniasz grupę, a wszystkie automatyzacje podążają za nią.",
+        "note_deprecated": "Dawny selektor urządzeń nadal działa, aby utworzone wcześniej automatyzacje dalej powiadamiały, ale jest przestarzały: wybierz telefony w odbiorcach i opróżnij go. Zniknie w jednej z kolejnych wersji.",
+        "note_restart": "Do telefonu trafia się przez jego akcję `notify.mobile_app_*`, którą Home Assistant rejestruje przy starcie: uruchom Home Assistant ponownie raz po dodaniu telefonu lub zmianie jego nazwy w aplikacji. Odbiorca, który już nie istnieje, jest pomijany i zgłaszany w trwałym powiadomieniu.",
+        "note_tag": "Na telefonie powiadomienie jest tagowane według urządzenia i typu alertu: nowy alert zastępuje poprzedni zamiast się nawarstwiać. Pozostałe encje notify otrzymują tytuł i treść.",
         "note_throttle": (
             "Alerty konserwacji są powtarzane w konfigurowalnym "
             "interwale (1–24 godz., domyślnie 4 godz.). Alerty "
@@ -795,10 +789,10 @@ T: dict[str, dict[str, str]] = {
             "`button`, portanto o custo não cresce com o tamanho da sua "
             "instalação."
         ),
-        "note_tag": (
-            "Uma notificação por telemóvel, etiquetada por aparelho e tipo de "
-            "aviso: um aviso novo substitui o anterior em vez de se empilhar."
-        ),
+        "note_recipients": "Os destinatários são entidades notify: um telemóvel, um grupo de notificação criado como auxiliar ou qualquer outra entidade notify. Também são aceites ações notify escritas pelo nome, para um grupo declarado em `configuration.yaml`. Ponha os telemóveis num grupo e escolha o grupo: no dia em que mudar de telemóvel, altera o grupo e todas as automatizações acompanham.",
+        "note_deprecated": "O antigo seletor de aparelhos continua a funcionar, para que as automatizações já criadas continuem a avisar, mas está obsoleto: escolha os telemóveis nos destinatários e esvazie-o. Desaparecerá numa versão posterior.",
+        "note_restart": "Um telemóvel é alcançado pela sua ação `notify.mobile_app_*`, que o Home Assistant regista ao arrancar: reinicie o Home Assistant uma vez depois de adicionar um telemóvel ou de o renomear na aplicação. Um destinatário que já não existe é ignorado e assinalado numa notificação persistente.",
+        "note_tag": "Num telemóvel, uma notificação é etiquetada por aparelho e tipo de aviso: um aviso novo substitui o anterior em vez de se empilhar. As outras entidades notify recebem o título e a mensagem.",
         "note_throttle": (
             "Os alertas de manutenção são reenviados num intervalo "
             "configurável (1–24 h, predefinido 4 h). Os alertas de "
@@ -977,6 +971,9 @@ def render(code: str) -> str:
 ## {t["notes_title"]}
 
 - {t["note_freq"]}
+- {t["note_recipients"]}
+- {t["note_deprecated"]}
+- {t["note_restart"]}
 - {t["note_tag"]}
 - {t["note_throttle"]}
 - {t["note_ios"]}

@@ -12,7 +12,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from blueprint_lib import METER_LOOKUP
+from blueprint_lib import (
+    METER_LOOKUP,
+    NOTIFY_VARIABLES,
+    notify_inputs,
+    notify_legacy_section,
+    notify_plan,
+    notify_send,
+)
 
 REPO = "https://github.com/Elwinmage/ha-reef-blueprints"
 SLUG = "reef_heater_test"
@@ -102,8 +109,7 @@ variables:
   heater_setpoint: !input heater_setpoint
   power_threshold: !input power_threshold
   result_entity: !input result_entity
-  notify_devices: !input notify_devices
-  notify_channel: !input notify_channel
+NOTIFY_VARIABLES
   # automation.trigger (the Run button) has no trigger id.
   trigger_id: "{{ trigger.id | default('manual') }}"
   day_number: "{{ now().toordinal() }}"
@@ -377,28 +383,8 @@ WAIT_TRIGGERS
                [:state_attr(result_entity, 'max') | int(100)] }}
         continue_on_error: true
 
-  - alias: "Dispatch to each selected mobile device"
-    repeat:
-      for_each: "{{ notify_devices }}"
-      sequence:
-        - variables:
-            # `name`, not `name_by_user`: the notify service slug is frozen
-            # at install time and ignores later renames in the UI.
-            mobile_slug: >-
-              {{ (device_attr(repeat.item, 'name')
-                  or repeat.item) | slugify }}
-        - service: "notify.mobile_app_{{ mobile_slug }}"
-          continue_on_error: true
-          data:
-            title: "TITLE_TEXT"
-            message: "{{ message }}"
-            data: >-
-              {{
-                {
-                  'tag': 'reef_heater_test',
-                  'channel': notify_channel
-                } if notify_channel else {'tag': 'reef_heater_test'}
-              }}
+NOTIFY_PLAN
+NOTIFY_SEND
 """
 
 # Everything that ends a test early. Both waits watch the same list.
@@ -559,11 +545,6 @@ STRINGS: dict[str, dict[str, str]] = {
             "restored when it goes off."
         ),
         "sec_notify": "Notifications",
-        "notify_devices": "Mobile devices to notify",
-        "notify_devices_desc": (
-            "Receive the result of each test. Only phones and tablets "
-            "registered through the Home Assistant app are listed."
-        ),
         "notify_channel": "Android channel (optional)",
         "notify_channel_desc": (
             "Channel name passed in `data.channel`. Leave empty for the "
@@ -675,12 +656,6 @@ STRINGS: dict[str, dict[str, str]] = {
             "l'eau. Ils sont rétablis quand elle se désactive."
         ),
         "sec_notify": "Notifications",
-        "notify_devices": "Mobiles à notifier",
-        "notify_devices_desc": (
-            "Ils reçoivent le résultat de chaque test. Seuls les téléphones "
-            "et tablettes enregistrés via l'application Home Assistant "
-            "apparaissent."
-        ),
         "notify_channel": "Canal Android (optionnel)",
         "notify_channel_desc": (
             "Nom de canal passé dans `data.channel`. Laissez vide pour le "
@@ -794,11 +769,6 @@ STRINGS: dict[str, dict[str, str]] = {
             "Wassers sein könnten. Sie gehen wieder an, sobald sie ausgeht."
         ),
         "sec_notify": "Benachrichtigungen",
-        "notify_devices": "Zu benachrichtigende Mobilgeräte",
-        "notify_devices_desc": (
-            "Sie erhalten das Ergebnis jedes Tests. Es werden nur über die "
-            "Home-Assistant-App registrierte Telefone und Tablets angezeigt."
-        ),
         "notify_channel": "Android-Kanal (optional)",
         "notify_channel_desc": (
             "Kanalname für `data.channel`. Für den Standardkanal leer lassen. "
@@ -914,11 +884,6 @@ STRINGS: dict[str, dict[str, str]] = {
             "agua. Se restablecen cuando se desactiva."
         ),
         "sec_notify": "Notificaciones",
-        "notify_devices": "Móviles a notificar",
-        "notify_devices_desc": (
-            "Reciben el resultado de cada prueba. Solo aparecen los teléfonos "
-            "y tabletas registrados con la aplicación Home Assistant."
-        ),
         "notify_channel": "Canal Android (opcional)",
         "notify_channel_desc": (
             "Nombre de canal enviado en `data.channel`. Déjelo vacío para el "
@@ -1037,11 +1002,6 @@ STRINGS: dict[str, dict[str, str]] = {
             "Vengono ripristinati quando si disattiva."
         ),
         "sec_notify": "Notifiche",
-        "notify_devices": "Dispositivi mobili da avvisare",
-        "notify_devices_desc": (
-            "Ricevono il risultato di ogni test. Compaiono solo telefoni e "
-            "tablet registrati tramite l'app Home Assistant."
-        ),
         "notify_channel": "Canale Android (opzionale)",
         "notify_channel_desc": (
             "Nome del canale passato in `data.channel`. Lasciate vuoto per il "
@@ -1154,12 +1114,6 @@ STRINGS: dict[str, dict[str, str]] = {
             "worden hersteld zodra die uit gaat."
         ),
         "sec_notify": "Meldingen",
-        "notify_devices": "Mobiele apparaten voor meldingen",
-        "notify_devices_desc": (
-            "Zij krijgen het resultaat van elke test. Alleen telefoons en "
-            "tablets die via de Home Assistant-app zijn geregistreerd, staan "
-            "in de lijst."
-        ),
         "notify_channel": "Android-kanaal (optioneel)",
         "notify_channel_desc": (
             "Kanaalnaam voor `data.channel`. Laat leeg voor het "
@@ -1274,11 +1228,6 @@ STRINGS: dict[str, dict[str, str]] = {
             "przywracane po jej wyłączeniu."
         ),
         "sec_notify": "Powiadomienia",
-        "notify_devices": "Urządzenia mobilne do powiadamiania",
-        "notify_devices_desc": (
-            "Otrzymują wynik każdego testu. Na liście są tylko telefony i "
-            "tablety zarejestrowane przez aplikację Home Assistant."
-        ),
         "notify_channel": "Kanał Android (opcjonalnie)",
         "notify_channel_desc": (
             "Nazwa kanału przekazywana w `data.channel`. Pozostaw puste dla "
@@ -1391,11 +1340,6 @@ STRINGS: dict[str, dict[str, str]] = {
             "repostos quando ela se desativa."
         ),
         "sec_notify": "Notificações",
-        "notify_devices": "Dispositivos móveis a notificar",
-        "notify_devices_desc": (
-            "Recebem o resultado de cada teste. Só aparecem os telemóveis e "
-            "tablets registados através da aplicação Home Assistant."
-        ),
         "notify_channel": "Canal Android (opcional)",
         "notify_channel_desc": (
             "Nome do canal enviado em `data.channel`. Deixe vazio para o "
@@ -1625,14 +1569,7 @@ blueprint:
       name: {s["sec_notify"]}
       icon: mdi:bell-outline
       input:
-        notify_devices:
-          name: {s["notify_devices"]}
-          description: >
-            {s["notify_devices_desc"]}
-          selector:
-            device:
-              integration: mobile_app
-              multiple: true
+{notify_inputs(lang)}
         notify_channel:
           name: {s["notify_channel"]}
           description: >
@@ -1640,14 +1577,27 @@ blueprint:
           default: "Reef"
           selector:
             text:
-"""
+
+{notify_legacy_section(lang)}"""
 
 
 def render(lang: str, version: str) -> str:
     """Header plus the shared body, with the messages substituted."""
     s = STRINGS[lang]
-    body = BODY.replace("WAIT_TRIGGERS", WAIT_TRIGGERS).replace(
-        "METER_LOOKUP", METER_LOOKUP
+    body = (
+        BODY.replace("WAIT_TRIGGERS", WAIT_TRIGGERS)
+        .replace("METER_LOOKUP", METER_LOOKUP)
+        .replace("NOTIFY_VARIABLES", NOTIFY_VARIABLES)
+        .replace("NOTIFY_PLAN", notify_plan(2, lang))
+        .replace(
+            "NOTIFY_SEND",
+            notify_send(
+                2,
+                title="TITLE_TEXT",
+                message="{{ message }}",
+                extra="{'tag': 'reef_heater_test'}",
+            ),
+        )
     )
     for marker in MARKERS:
         text = s["title"] if marker == "TITLE_TEXT" else s[MESSAGES[marker]]

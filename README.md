@@ -162,7 +162,10 @@ Heaters left off by a Home Assistant restart are turned back on two minutes afte
 ## Good to know
 
 - The automation runs every 5 minutes. It scans the `button` domain only, so the cost does not grow with the size of your installation.
-- One notification per mobile device, tagged per device and alert type: a new alert replaces the previous one instead of stacking.
+- Recipients are notify entities: a phone, a notify group made as a helper, or any other notify entity. Notify actions typed by name are accepted too, for a group declared in `configuration.yaml`. Put your phones in a group and pick the group: the day you change phone, you edit the group and every automation follows.
+- The former device picker still works, so automations made before keep notifying, but it is deprecated: pick your phones in the recipients and empty it. It will go away in a later version.
+- A phone is reached through its `notify.mobile_app_*` action, which Home Assistant registers when it starts: restart Home Assistant once after adding a phone or renaming it in the app. A recipient that no longer exists is left out and reported in a persistent notification.
+- On a phone, a notification is tagged per device and alert type: a new alert replaces the previous one instead of stacking. The other notify entities receive the title and the message.
 - Maintenance alerts are re-sent at a configurable interval (1–24 h, default 4 h). Unreachable-device alerts are sent once and do not repeat (`alert_once`).
 - The Android channel field is ignored by iOS. Leave it as is if you only use iPhones.
 

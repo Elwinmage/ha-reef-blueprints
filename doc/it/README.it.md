@@ -162,7 +162,10 @@ I riscaldatori rimasti spenti dopo un riavvio di Home Assistant vengono riaccesi
 ## Da sapere
 
 - L'automazione gira ogni 5 minuti. Percorre solo il dominio `button`, quindi il costo non cresce con la dimensione della vostra installazione.
-- Una notifica per dispositivo mobile, etichettata per dispositivo e tipo di avviso: un nuovo avviso sostituisce il precedente invece di accumularsi.
+- I destinatari sono entità notify: un telefono, un gruppo di notifica creato come aiutante o qualsiasi altra entità notify. Sono accettate anche le azioni notify indicate per nome, per un gruppo dichiarato in `configuration.yaml`. Mettete i telefoni in un gruppo e scegliete il gruppo: il giorno in cui cambiate telefono, modificate il gruppo e tutte le automazioni seguono.
+- Il vecchio selettore di dispositivi funziona ancora, perché le automazioni già create continuino ad avvisare, ma è obsoleto: scegliete i telefoni nei destinatari e svuotatelo. Sparirà in una versione successiva.
+- Un telefono viene raggiunto tramite la sua azione `notify.mobile_app_*`, che Home Assistant registra all'avvio: riavviate Home Assistant una volta dopo aver aggiunto un telefono o averlo rinominato nell'app. Un destinatario che non esiste più viene escluso e segnalato in una notifica persistente.
+- Su un telefono, una notifica è etichettata per dispositivo e tipo di avviso: un nuovo avviso sostituisce il precedente invece di accumularsi. Le altre entità notify ricevono titolo e messaggio.
 - Le notifiche di manutenzione vengono reinviate a un intervallo configurabile (1–24 h, predefinito 4 h). Le notifiche di dispositivi irraggiungibili vengono inviate una sola volta (`alert_once`).
 - Il campo canale Android è ignorato da iOS. Lasciatelo com'è se usate solo iPhone.
 

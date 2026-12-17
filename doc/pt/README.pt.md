@@ -162,7 +162,10 @@ Os aquecedores que ficam desligados após um reinício do Home Assistant voltam 
 ## Bom saber
 
 - A automação corre a cada 5 minutos. Percorre apenas o domínio `button`, portanto o custo não cresce com o tamanho da sua instalação.
-- Uma notificação por telemóvel, etiquetada por aparelho e tipo de aviso: um aviso novo substitui o anterior em vez de se empilhar.
+- Os destinatários são entidades notify: um telemóvel, um grupo de notificação criado como auxiliar ou qualquer outra entidade notify. Também são aceites ações notify escritas pelo nome, para um grupo declarado em `configuration.yaml`. Ponha os telemóveis num grupo e escolha o grupo: no dia em que mudar de telemóvel, altera o grupo e todas as automatizações acompanham.
+- O antigo seletor de aparelhos continua a funcionar, para que as automatizações já criadas continuem a avisar, mas está obsoleto: escolha os telemóveis nos destinatários e esvazie-o. Desaparecerá numa versão posterior.
+- Um telemóvel é alcançado pela sua ação `notify.mobile_app_*`, que o Home Assistant regista ao arrancar: reinicie o Home Assistant uma vez depois de adicionar um telemóvel ou de o renomear na aplicação. Um destinatário que já não existe é ignorado e assinalado numa notificação persistente.
+- Num telemóvel, uma notificação é etiquetada por aparelho e tipo de aviso: um aviso novo substitui o anterior em vez de se empilhar. As outras entidades notify recebem o título e a mensagem.
 - Os alertas de manutenção são reenviados num intervalo configurável (1–24 h, predefinido 4 h). Os alertas de aparelhos inacessíveis são enviados apenas uma vez (`alert_once`).
 - O campo de canal Android é ignorado pelo iOS. Deixe-o como está se só usar iPhones.
 
