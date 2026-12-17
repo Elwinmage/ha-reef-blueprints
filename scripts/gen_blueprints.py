@@ -29,7 +29,7 @@ from blueprint_lib import (
     notify_send,
 )
 
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 REPO = "https://github.com/Elwinmage/ha-reef-blueprints"
 OUT = Path("blueprints/automation")
 
